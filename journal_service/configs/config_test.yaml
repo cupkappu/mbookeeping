@@ -1,0 +1,16 @@
+app:
+  host: "0.0.0.0"
+  port: 8081
+  env: "test"
+
+clickhouse:
+  host: "localhost"
+  port: 9000
+  database: "journal_service_test"
+  username: "default"
+  password: "default"
+  dial_timeout: 5s
+
+auth:
+  jwt_secret: "test-jwt-secret-key"
+  api_key_header: "X-API-Key"

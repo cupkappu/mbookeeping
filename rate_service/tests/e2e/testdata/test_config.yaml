@@ -1,0 +1,34 @@
+# Rate Service E2E Test Configuration
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+  pool_size: 10
+
+http:
+  port: 8080
+
+grpc:
+  port: 50051
+
+providers:
+  - name: "static"
+    type: "static"
+    config:
+      pairs:
+        - ["BTC", "USDT"]
+        - ["ETH", "USDT"]
+        - ["SOL", "USDT"]
+        - ["BTC", "ETH"]
+      rates:
+        BTC_USDT: 45000.0
+        ETH_USDT: 2500.0
+        SOL_USDT: 100.0
+        BTC_ETH: 18.0
+
+  - name: "aggregator"
+    type: "aggregator"
+    config:
+      providers:
+        - "static"

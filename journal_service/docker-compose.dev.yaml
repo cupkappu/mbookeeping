@@ -1,0 +1,28 @@
+# Development dependencies for journal_service
+# Run with: docker-compose -f docker-compose.dev.yaml up -d
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: journal-service-clickhouse
+    ports:
+      - "9000:9000"
+      - "8123:8123"
+    environment:
+      CLICKHOUSE_DB: journal_service
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "-h", "localhost", "-u", "default", "-q", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  clickhouse_data:
+    driver: local
+
+networks:
+  default:
+    name: journal-service-network

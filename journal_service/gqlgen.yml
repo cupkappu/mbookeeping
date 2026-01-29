@@ -1,0 +1,36 @@
+schema:
+  - internal/graphql/schema.graphqls
+
+exec:
+  filename: internal/graphql/generated.go
+  package: graphql
+
+model:
+  filename: internal/graphql/models_gen.go
+  package: graphql
+
+resolver:
+  layout: follow-schema
+  dir: internal/graphql
+  package: graphql
+  filename_template: "{name}.resolvers.go"
+
+autobind:
+  - github.com/mbookeeping/journal_service/internal/models
+
+models:
+  ID:
+    model:
+      - github.com/99designs/gqlgen/graphql.ID
+  Int:
+    model:
+      - github.com/99designs/gqlgen/graphql.Int
+  Date:
+    model:
+      - github.com/mbookeeping/journal_service/internal/graphql.ScalarDate
+  Time:
+    model:
+      - github.com/99designs/gqlgen/graphql.Time
+  Decimal:
+    model:
+      - github.com/mbookeeping/journal_service/internal/graphql.ScalarDecimal

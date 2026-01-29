@@ -1,0 +1,90 @@
+# SpectaQL Configuration for Journal Service
+# Generate static HTML documentation: npx spectaql spectaql.yml
+
+spectaql:
+  logoFile: ./logo.svg
+  themeFile: ./theme.css
+  displayAllOps: true
+  defaultTimeout: 30
+
+  # GraphQL introspection settings
+  graphqlIntrrospection:
+    url: http://localhost:8080/graphql
+    headers:
+      Authorization: Bearer ${AUTH_TOKEN}
+
+  # Query document location
+  queryDocumentLocation: ./
+
+  # Output configuration
+  outputDir: ./build/docs
+  staticDir: ./docs
+
+# Entry point configuration
+entries:
+  - name: Journal Service
+    description: GraphQL API for double-entry accounting journal management
+    category: Finance
+
+# Custom metadata
+info:
+  title: Journal Service API
+  description: |
+    A multi-tenant, multi-currency, double-entry bookkeeping service.
+
+    ## Features
+    - Double-Entry Accounting validation
+    - Multi-Currency support
+    - Trial Balance reports
+    - JWT + API Key authentication
+
+    ## Base URL
+    - Development: http://localhost:8080/graphql
+    - Playground: http://localhost:8080/
+
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+# HTTP headers for all requests
+http:
+  headers:
+    - name: Authorization
+      value: Bearer <token>
+    - name: Content-Type
+      value: application/json
+
+# Authentication configuration
+authentication:
+  - name: Bearer Token
+    type: http
+    http:
+      type: bearer
+      scheme: Bearer
+      value: <jwt-token>
+      prefix: " "
+    description: JWT token with tenant_id in claims
+
+  - name: API Key
+    type: http
+    http:
+      type: header
+      headerName: X-API-Key
+      value: <api-key>
+    description: API key for tenant authentication
+
+# Extensions for additional documentation
+extensions:
+  x-tags:
+    - "authenticated"
+    - "double-entry"
+    - "multi-tenant"
+    - "accounting"
+
+# Hide certain fields from documentation
+hide:
+  - type: Tenant
+    field: id
+  - type: Account
+    field: tenantId

@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package rate;
+
+option go_package = "rate_service/api/proto/rate";
+
+import "google/api/annotations.proto";
+
+// RateService provides exchange rate operations.
+service RateService {
+    // GetRate retrieves the exchange rate for a base/quote pair.
+    rpc GetRate(GetRateRequest) returns (Rate) {
+        option (google.api.http) = {
+            get: "/v1/rate/{base}/{quote}"
+        };
+    }
+
+    // GetRateBatch retrieves rates for multiple pairs.
+    rpc GetRateBatch(GetRateBatchRequest) returns (GetRateBatchResponse) {
+        option (google.api.http) = {
+            post: "/v1/rates"
+            body: "*"
+        };
+    }
+
+    // Convert converts an amount from one currency to another.
+    rpc Convert(ConvertRequest) returns (ConvertResponse) {
+        option (google.api.http) = {
+            post: "/v1/convert"
+            body: "*"
+        };
+    }
+}
+
+// GetRateRequest is the request for GetRate.
+message GetRateRequest {
+    string base = 1;
+    string quote = 2;
+}
+
+// Rate represents an exchange rate.
+message Rate {
+    string base = 1;
+    string quote = 2;
+    double value = 3;
+    string source = 4;
+    string updated_at = 5;
+}
+
+// GetRateBatchRequest is the request for GetRateBatch.
+message GetRateBatchRequest {
+    repeated Pair pairs = 1;
+}
+
+// Pair represents a trading pair.
+message Pair {
+    string base = 1;
+    string quote = 2;
+}
+
+// GetRateBatchResponse is the response for GetRateBatch.
+message GetRateBatchResponse {
+    repeated Rate rates = 1;
+}
+
+// ConvertRequest is the request for Convert.
+message ConvertRequest {
+    string from = 1;
+    string to = 2;
+    double amount = 3;
+}
+
+// ConvertResponse is the response for Convert.
+message ConvertResponse {
+    string from = 1;
+    string to = 2;
+    double amount = 3;
+    double converted = 4;
+    double rate = 5;
+}

@@ -1,0 +1,393 @@
+"""
+ISO 8601 Date (YYYY-MM-DD)
+"""
+scalar Date
+
+"""
+RFC 3339 Timestamp with timezone
+"""
+scalar Time
+
+"""
+High-precision decimal number (serialized as string)
+"""
+scalar Decimal
+
+"""
+Represents a tenant (user or organization) in the multi-tenant system
+"""
+type Tenant {
+  "Unique identifier for the tenant"
+  id: ID!
+
+  "Display name of the tenant"
+  name: String!
+
+  "Timestamp when the tenant was created"
+  createdAt: Time!
+}
+
+"""
+Account type enumeration for classifying accounts in double-entry accounting
+- ASSET: 资产账户 - Resources owned (cash, receivables)
+- LIABILITY: 负债账户 - Obligations owed (payables, loans)
+- EQUITY: 权益账户 - Owner's claim (capital, retained earnings)
+- INCOME: 收入账户 - Revenue from operations
+- EXPENSE: 费用账户 - Costs incurred in operations
+"""
+enum AccountType {
+  "资产账户 - Resources owned by the entity"
+  ASSET
+
+  "负债账户 - Obligations owed to others"
+  LIABILITY
+
+  "权益账户 - Owner's claim on assets"
+  EQUITY
+
+  "收入账户 - Revenue earned from operations"
+  INCOME
+
+  "费用账户 - Costs incurred in operations"
+  EXPENSE
+}
+
+"""
+Account status enumeration indicating the current state of an account
+- ACTIVE: 正常可用 - Account can be used in transactions
+- INACTIVE: 暂停使用 - Account is temporarily disabled
+- CLOSED: 已关闭 - Account is permanently closed
+"""
+enum AccountStatus {
+  "正常可用 - Account is active and can be used in transactions"
+  ACTIVE
+
+  "暂停使用 - Account is temporarily disabled"
+  INACTIVE
+
+  "已关闭 - Account is permanently closed"
+  CLOSED
+}
+
+"""
+Journal entry status indicating the lifecycle state of a transaction
+- DRAFT: 草稿 - Entry is being edited, not yet finalized
+- POSTED: 已过账 - Entry is finalized and affects account balances
+- VOIDED: 已作废 - Entry is cancelled (original entry preserved)
+"""
+enum EntryStatus {
+  "草稿 - Entry is being edited, not yet finalized"
+  DRAFT
+
+  "已过账 - Entry is finalized and affects account balances"
+  POSTED
+
+  "已作废 - Entry is cancelled"
+  VOIDED
+}
+
+"""
+Line direction indicating whether an amount is a debit or credit
+- DEBIT: 借方 - Increases assets/expenses, decreases liabilities/equity/income
+- CREDIT: 贷方 - Decreases assets/expenses, increases liabilities/equity/income
+"""
+enum LineDirection {
+  "借方 - Debit entry"
+  DEBIT
+
+  "贷方 - Credit entry"
+  CREDIT
+}
+
+"""
+Represents a ledger account within a tenant's chart of accounts
+"""
+type Account {
+  "Unique identifier (UUID)"
+  id: ID!
+
+  "Tenant identifier for multi-tenancy isolation"
+  tenantId: ID!
+
+  "Account code (e.g., '1001' for Cash) - must be unique within tenant"
+  code: String!
+
+  "Account name (2-100 characters)"
+  name: String!
+
+  "Account type classification: ASSET/LIABILITY/EQUITY/INCOME/EXPENSE"
+  type: AccountType!
+
+  "ISO 4217 currency code (e.g., 'USD', 'EUR', 'CNY')"
+  currency: String!
+
+  "Current balance (positive = debit balance, negative = credit balance)"
+  balance: Decimal!
+
+  "Account status: ACTIVE/INACTIVE/CLOSED"
+  status: AccountStatus!
+
+  "Timestamp when the account was created"
+  createdAt: Time!
+
+  "Timestamp when the account was last updated"
+  updatedAt: Time!
+}
+
+"""
+A single line item within a journal entry (debit or credit)
+"""
+type JournalLine {
+  "Unique identifier (UUID)"
+  id: ID!
+
+  "Parent journal entry identifier"
+  entryId: ID!
+
+  "Target account identifier"
+  accountId: ID!
+
+  "Resolved account details"
+  account: Account!
+
+  "Direction: DEBIT or CREDIT"
+  direction: LineDirection!
+
+  "Line amount (always positive, direction determines sign)"
+  amount: Decimal!
+
+  "ISO 4217 currency code"
+  currency: String!
+
+  "Timestamp when the line was created"
+  createdAt: Time!
+}
+
+"""
+A complete double-entry transaction (记账凭证)
+Contains multiple journal lines that must balance (debits = credits)
+"""
+type JournalEntry {
+  "Unique identifier (UUID)"
+  id: ID!
+
+  "Tenant identifier for multi-tenancy isolation"
+  tenantId: ID!
+
+  "Transaction date in ISO 8601 format"
+  date: Date!
+
+  "Transaction description or memo"
+  description: String
+
+  "Current status: DRAFT/POSTED/VOIDED"
+  status: EntryStatus!
+
+  "Individual line items (minimum 2 required for valid entry)"
+  lines: [JournalLine!]!
+
+  "Total debit amount of all lines"
+  drTotal: Decimal!
+
+  "Total credit amount of all lines"
+  crTotal: Decimal!
+
+  "Timestamp when the entry was created"
+  createdAt: Time!
+
+  "Timestamp when the entry was last updated"
+  updatedAt: Time!
+}
+
+"""
+A line item in the trial balance report showing account balances
+"""
+type TrialBalanceItem {
+  "Account identifier"
+  accountId: ID!
+
+  "Account code"
+  accountCode: String!
+
+  "Account name"
+  accountName: String!
+
+  "Account type classification"
+  accountType: AccountType!
+
+  "Total debit balance for this account"
+  drBalance: Decimal!
+
+  "Total credit balance for this account"
+  crBalance: Decimal!
+
+  "Net balance (drBalance - crBalance)"
+  netBalance: Decimal!
+}
+
+"""
+Input type for creating a new account
+"""
+input CreateAccountInput {
+  "Account code - must be unique within the tenant (e.g., '1001', '4001')"
+  code: String!
+
+  "Account name - 2 to 100 characters"
+  name: String!
+
+  "Account type classification"
+  type: AccountType!
+
+  "ISO 4217 currency code"
+  currency: String!
+}
+
+"""
+Input type for updating an existing account
+Only name and status can be updated after creation
+"""
+input UpdateAccountInput {
+  "New account name (optional)"
+  name: String
+
+  "New account status (optional)"
+  status: AccountStatus
+}
+
+"""
+Input type for a single line item in a journal entry
+"""
+input JournalLineInput {
+  "Target account ID - must exist and belong to the tenant"
+  accountId: ID!
+
+  "Direction: DEBIT (increases assets/expenses) or CREDIT (increases liabilities/income/equity)"
+  direction: LineDirection!
+
+  "Line amount - positive number, direction determines accounting effect"
+  amount: Decimal!
+
+  "ISO 4217 currency code - must match all other lines in the entry"
+  currency: String!
+}
+
+"""
+Input type for creating a complete journal entry
+"""
+input CreateJournalEntryInput {
+  "Transaction date in ISO 8601 format"
+  date: Date!
+
+  "Transaction description or memo"
+  description: String
+
+  "Line items - minimum 2 required, all must have same currency, debits must equal credits"
+  lines: [JournalLineInput!]!
+}
+
+"""
+Root query type for fetching data
+"""
+type Query {
+  """
+  List all accounts with optional filters
+  Returns accounts filtered by type, currency, and status
+  """
+  accounts(
+    "Filter by account type: ASSET/LIABILITY/EQUITY/INCOME/EXPENSE"
+    type: AccountType
+
+    "Filter by currency code (e.g., 'USD', 'EUR')"
+    currency: String
+
+    "Filter by status: ACTIVE/INACTIVE/CLOSED (default: ACTIVE)"
+    status: AccountStatus
+  ): [Account!]!
+
+  """
+  Get a single account by ID
+  Returns null if account is not found
+  """
+  account(
+    "Account ID (UUID)"
+    id: ID!
+  ): Account
+
+  """
+  List journal entries with optional date range and account filters
+  Returns entries ordered by date (descending)
+  """
+  journalEntries(
+    "Start date (inclusive) in ISO 8601 format"
+    from: Date
+
+    "End date (inclusive) in ISO 8601 format"
+    to: Date
+
+    "Filter by specific account ID - returns entries containing this account"
+    accountId: ID
+  ): [JournalEntry!]!
+
+  """
+  Get a single journal entry by ID with all line items
+  Returns null if entry is not found
+  """
+  journalEntry(
+    "Journal entry ID (UUID)"
+    id: ID!
+  ): JournalEntry
+
+  """
+  Generate a trial balance report as of a specific date
+  Shows all account balances with debit/credit columns
+  """
+  trialBalance(
+    "As-of date for the trial balance in ISO 8601 format"
+    date: Date!
+  ): [TrialBalanceItem!]!
+}
+
+"""
+Root mutation type for modifying data
+"""
+type Mutation {
+  """
+  Create a new account in the chart of accounts
+  Account code must be unique within the tenant
+  """
+  createAccount(
+    "Account creation parameters"
+    input: CreateAccountInput!
+  ): Account!
+
+  """
+  Update an existing account's name or status
+  Note: code, type, and currency cannot be changed after creation
+  """
+  updateAccount(
+    "Account ID to update (UUID)"
+    id: ID!
+
+    "Update parameters"
+    input: UpdateAccountInput!
+  ): Account!
+
+  """
+  Create a new journal entry with line items
+  Validates double-entry rules: minimum 2 lines, same currency, balanced debits/credits
+  """
+  createJournalEntry(
+    "Journal entry creation parameters"
+    input: CreateJournalEntryInput!
+  ): JournalEntry!
+
+  """
+  Post (finalize) a journal entry
+  Changes status from DRAFT to POSTED and updates account balances
+  Cannot post entries that are already POSTED or VOIDED
+  """
+  postJournalEntry(
+    "Journal entry ID to post (UUID)"
+    id: ID!
+  ): JournalEntry!
+}

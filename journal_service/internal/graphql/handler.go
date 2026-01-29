@@ -1,0 +1,454 @@
+package graphql
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/mbookeeping/journal_service/internal/models"
+	"github.com/mbookeeping/journal_service/internal/repository"
+	"github.com/mbookeeping/journal_service/internal/service"
+	"github.com/shopspring/decimal"
+)
+
+// Handler handles GraphQL requests
+type Handler struct {
+	resolver *Resolver
+}
+
+// NewHandler creates a new GraphQL handler
+func NewHandler(accountRepo repository.AccountRepositoryInterface, entryRepo repository.JournalEntryRepositoryInterface) *Handler {
+	accountSvc := service.NewAccountService(accountRepo)
+	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
+	resolver := NewResolver(accountSvc, entrySvc)
+	return &Handler{resolver: resolver}
+}
+
+// GraphQLRequest represents a GraphQL request
+type GraphQLRequest struct {
+	Query         string                 `json:"query"`
+	OperationName string                 `json:"operationName,omitempty"`
+	Variables     map[string]interface{} `json:"variables,omitempty"`
+}
+
+// GraphQLResponse represents a GraphQL response
+type GraphQLResponse struct {
+	Data   interface{}     `json:"data,omitempty"`
+	Errors []GraphQLError  `json:"errors,omitempty"`
+}
+
+// GraphQLError represents a GraphQL error
+type GraphQLError struct {
+	Message string   `json:"message"`
+	Path    []string `json:"path,omitempty"`
+}
+
+// ServeHTTP handles GraphQL HTTP requests
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != http.MethodPost {
+		h.writeError(w, http.StatusMethodNotAllowed, "Only POST method is allowed")
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, "Failed to read request body")
+		return
+	}
+
+	var req GraphQLRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		h.writeError(w, http.StatusBadRequest, "Invalid JSON request")
+		return
+	}
+
+	ctx := r.Context()
+	response := h.execute(ctx, req)
+	jsonResp, _ := json.Marshal(response)
+	w.Write(jsonResp)
+}
+
+func (h *Handler) writeError(w http.ResponseWriter, status int, message string) {
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(GraphQLResponse{
+		Errors: []GraphQLError{{Message: message}},
+	})
+}
+
+func (h *Handler) execute(ctx context.Context, req GraphQLRequest) GraphQLResponse {
+	// Simple query parser - in production, use a proper GraphQL parser
+	result, err := h.parseAndExecute(ctx, req.Query, req.Variables)
+	if err != nil {
+		return GraphQLResponse{
+			Errors: []GraphQLError{{Message: err.Error()}},
+		}
+	}
+	return GraphQLResponse{Data: result}
+}
+
+func (h *Handler) parseAndExecute(ctx context.Context, query string, vars map[string]interface{}) (interface{}, error) {
+	// Very basic query parsing for demonstration
+	// In production, use graphql-go/graphql or gqlgen's execution engine
+
+	// Check for accounts query
+	if contains(query, "accounts") {
+		return h.executeAccountsQuery(ctx, vars)
+	}
+
+	// Check for account query
+	if contains(query, "account(") {
+		return h.executeAccountQuery(ctx, vars)
+	}
+
+	// Check for journalEntries query
+	if contains(query, "journalEntries") {
+		return h.executeJournalEntriesQuery(ctx, vars)
+	}
+
+	// Check for journalEntry query
+	if contains(query, "journalEntry(") {
+		return h.executeJournalEntryQuery(ctx, vars)
+	}
+
+	// Check for trialBalance query
+	if contains(query, "trialBalance") {
+		return h.executeTrialBalanceQuery(ctx, vars)
+	}
+
+	// Check for createAccount mutation
+	if contains(query, "createAccount") {
+		return h.executeCreateAccountMutation(ctx, vars)
+	}
+
+	// Check for updateAccount mutation
+	if contains(query, "updateAccount") {
+		return h.executeUpdateAccountMutation(ctx, vars)
+	}
+
+	// Check for createJournalEntry mutation
+	if contains(query, "createJournalEntry") {
+		return h.executeCreateJournalEntryMutation(ctx, vars)
+	}
+
+	// Check for postJournalEntry mutation
+	if contains(query, "postJournalEntry") {
+		return h.executePostJournalEntryMutation(ctx, vars)
+	}
+
+	return nil, fmt.Errorf("unsupported query/mutation")
+}
+
+func contains(s, substr string) bool {
+	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsSubstring(s, substr))
+}
+
+func containsSubstring(s, substr string) bool {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) executeAccountsQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	var filter repository.AccountFilter
+
+	if v, ok := vars["type"]; ok && v != nil {
+		filter.Type = v.(string)
+	}
+	if v, ok := vars["currency"]; ok && v != nil {
+		filter.Currency = v.(string)
+	}
+	if v, ok := vars["status"]; ok && v != nil {
+		filter.Status = v.(string)
+	}
+
+	accounts, err := h.resolver.accountSvc.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	// Convert to map format
+	result := make([]interface{}, len(accounts))
+	for i, acc := range accounts {
+		result[i] = accountToMap(acc)
+	}
+	return map[string]interface{}{"accounts": result}, nil
+}
+
+func (h *Handler) executeAccountQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	id, ok := vars["id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("id is required")
+	}
+
+	account, err := h.resolver.accountSvc.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"account": accountToMap(account)}, nil
+}
+
+func (h *Handler) executeJournalEntriesQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	var filter repository.JournalEntryFilter
+
+	if v, ok := vars["from"]; ok && v != nil {
+		if t, err := time.Parse("2006-01-02", v.(string)); err == nil {
+			filter.From = t
+		}
+	}
+	if v, ok := vars["to"]; ok && v != nil {
+		if t, err := time.Parse("2006-01-02", v.(string)); err == nil {
+			filter.To = t
+		}
+	}
+	if v, ok := vars["accountId"]; ok && v != nil {
+		filter.AccountID = v.(string)
+	}
+
+	entries, err := h.resolver.journalSvc.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]interface{}, len(entries))
+	for i, entry := range entries {
+		result[i] = journalEntryToMap(entry)
+	}
+	return map[string]interface{}{"journalEntries": result}, nil
+}
+
+func (h *Handler) executeJournalEntryQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	id, ok := vars["id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("id is required")
+	}
+
+	entry, err := h.resolver.journalSvc.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"journalEntry": journalEntryToMap(entry)}, nil
+}
+
+func (h *Handler) executeTrialBalanceQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	var date time.Time
+	if v, ok := vars["date"].(string); ok && v != "" {
+		var err error
+		date, err = time.Parse("2006-01-02", v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid date format")
+		}
+	}
+
+	tenantID := GetTenantID(ctx)
+	items, err := h.resolver.journalSvc.GetTrialBalance(ctx, tenantID, date)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]interface{}, len(items))
+	for i, item := range items {
+		result[i] = trialBalanceItemToMap(item)
+	}
+	return map[string]interface{}{"trialBalance": result}, nil
+}
+
+func (h *Handler) executeCreateAccountMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	inputMap, ok := vars["input"].(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("input is required")
+	}
+
+	input := service.CreateAccountInput{
+		Code:     inputMap["code"].(string),
+		Name:     inputMap["name"].(string),
+		Type:     models.AccountType(inputMap["type"].(string)),
+		Currency: inputMap["currency"].(string),
+	}
+
+	account, err := h.resolver.accountSvc.Create(ctx, GetTenantID(ctx), input)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"createAccount": accountToMap(account)}, nil
+}
+
+func (h *Handler) executeUpdateAccountMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	id, ok := vars["id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("id is required")
+	}
+
+	inputMap, ok := vars["input"].(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("input is required")
+	}
+
+	input := service.UpdateAccountInput{}
+	if v, ok := inputMap["name"]; ok && v != nil {
+		name := v.(string)
+		input.Name = &name
+	}
+	if v, ok := inputMap["status"]; ok && v != nil {
+		status := models.AccountStatus(v.(string))
+		input.Status = &status
+	}
+
+	account, err := h.resolver.accountSvc.Update(ctx, GetTenantID(ctx), id, input)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"updateAccount": accountToMap(account)}, nil
+}
+
+func (h *Handler) executeCreateJournalEntryMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	inputMap, ok := vars["input"].(map[string]interface{})
+	if !ok {
+		return nil, fmt.Errorf("input is required")
+	}
+
+	linesRaw, ok := inputMap["lines"].([]interface{})
+	if !ok {
+		return nil, fmt.Errorf("lines are required")
+	}
+
+	lines := make([]service.CreateJournalLineInput, len(linesRaw))
+	for i, lineRaw := range linesRaw {
+		lineMap := lineRaw.(map[string]interface{})
+		lines[i] = service.CreateJournalLineInput{
+			AccountID: lineMap["accountId"].(string),
+			Direction: models.LineDirection(lineMap["direction"].(string)),
+			Amount:    parseDecimal(lineMap["amount"]),
+			Currency:  lineMap["currency"].(string),
+		}
+	}
+
+	dateStr, ok := inputMap["date"].(string)
+	if !ok {
+		return nil, fmt.Errorf("date is required")
+	}
+	date, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid date format")
+	}
+
+	input := service.CreateJournalEntryInput{
+		Date:  date,
+		Lines: lines,
+	}
+	if v, ok := inputMap["description"]; ok && v != nil {
+		desc := v.(string)
+		input.Description = &desc
+	}
+
+	entry, err := h.resolver.journalSvc.Create(ctx, GetTenantID(ctx), input)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"createJournalEntry": journalEntryToMap(entry)}, nil
+}
+
+func (h *Handler) executePostJournalEntryMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	id, ok := vars["id"].(string)
+	if !ok {
+		return nil, fmt.Errorf("id is required")
+	}
+
+	entry, err := h.resolver.journalSvc.Post(ctx, GetTenantID(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"postJournalEntry": journalEntryToMap(entry)}, nil
+}
+
+func accountToMap(a *models.Account) map[string]interface{} {
+	if a == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"id":        a.ID,
+		"tenantId":  a.TenantID,
+		"code":      a.Code,
+		"name":      a.Name,
+		"type":      string(a.Type),
+		"currency":  a.Currency,
+		"balance":   a.Balance.String(),
+		"status":    string(a.Status),
+		"createdAt": a.CreatedAt.Format(time.RFC3339),
+		"updatedAt": a.UpdatedAt.Format(time.RFC3339),
+	}
+}
+
+func journalEntryToMap(e *models.JournalEntry) map[string]interface{} {
+	if e == nil {
+		return nil
+	}
+
+	lines := make([]interface{}, len(e.Lines))
+	for i, line := range e.Lines {
+		lines[i] = map[string]interface{}{
+			"id":         line.ID,
+			"entryId":    line.EntryID,
+			"accountId":  line.AccountID,
+			"direction":  string(line.Direction),
+			"amount":     line.Amount.String(),
+			"currency":   line.Currency,
+			"createdAt":  line.CreatedAt.Format(time.RFC3339),
+		}
+	}
+
+	return map[string]interface{}{
+		"id":          e.ID,
+		"tenantId":    e.TenantID,
+		"date":        e.Date.Format("2006-01-02"),
+		"description": e.Description,
+		"status":      string(e.Status),
+		"lines":       lines,
+		"drTotal":     e.DrTotal.String(),
+		"crTotal":     e.CrTotal.String(),
+		"createdAt":   e.CreatedAt.Format(time.RFC3339),
+		"updatedAt":   e.UpdatedAt.Format(time.RFC3339),
+	}
+}
+
+func trialBalanceItemToMap(item *service.TrialBalanceItem) map[string]interface{} {
+	if item == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"accountId":   item.AccountID,
+		"accountCode": item.AccountCode,
+		"accountName": item.AccountName,
+		"accountType": string(item.AccountType),
+		"drBalance":   item.DrBalance.String(),
+		"crBalance":   item.CrBalance.String(),
+		"netBalance":  item.NetBalance.String(),
+	}
+}
+
+func parseDecimal(v interface{}) decimal.Decimal {
+	switch val := v.(type) {
+	case string:
+		d, _ := decimal.NewFromString(val)
+		return d
+	case float64:
+		return decimal.NewFromFloat(val)
+	case int:
+		return decimal.NewFromInt(int64(val))
+	default:
+		return decimal.Zero
+	}
+}

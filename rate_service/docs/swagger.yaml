@@ -1,0 +1,169 @@
+definitions:
+  rest.BatchRateRequest:
+    properties:
+      pairs:
+        items:
+          items:
+            type: string
+          type: array
+        type: array
+    type: object
+  rest.BatchRateResponse:
+    properties:
+      rates:
+        items:
+          $ref: '#/definitions/rest.RateResponse'
+        type: array
+    type: object
+  rest.ConvertRequest:
+    properties:
+      amount:
+        type: number
+      from:
+        type: string
+      to:
+        type: string
+    type: object
+  rest.ConvertResponse:
+    properties:
+      amount:
+        type: number
+      converted:
+        type: number
+      from:
+        type: string
+      rate:
+        type: number
+      to:
+        type: string
+    type: object
+  rest.RateResponse:
+    properties:
+      base:
+        type: string
+      quote:
+        type: string
+      source:
+        type: string
+      updated_at:
+        type: string
+      value:
+        type: number
+    type: object
+info:
+  contact: {}
+paths:
+  /health:
+    get:
+      description: Check if the service is healthy
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Service is healthy
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - System
+  /v1/convert:
+    post:
+      consumes:
+      - application/json
+      description: Convert an amount from one currency to another
+      parameters:
+      - description: Conversion request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/rest.ConvertRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Conversion result
+          schema:
+            $ref: '#/definitions/rest.ConvertResponse'
+        "400":
+          description: Invalid request
+          schema:
+            type: string
+      summary: Convert currency
+      tags:
+      - Conversion
+  /v1/pairs:
+    get:
+      description: Get list of all supported currency pairs
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Supported pairs
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get supported currency pairs
+      tags:
+      - Rate
+  /v1/rate/{base}/{quote}:
+    get:
+      description: Get the exchange rate for a base/quote currency pair
+      parameters:
+      - description: Base currency (e.g., BTC)
+        in: path
+        name: base
+        required: true
+        type: string
+      - description: Quote currency (e.g., USDT)
+        in: path
+        name: quote
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Exchange rate
+          schema:
+            $ref: '#/definitions/rest.RateResponse'
+        "400":
+          description: Invalid request
+          schema:
+            type: string
+        "404":
+          description: Rate not found
+          schema:
+            type: string
+      summary: Get exchange rate
+      tags:
+      - Rate
+  /v1/rates:
+    post:
+      consumes:
+      - application/json
+      description: Get exchange rates for multiple currency pairs
+      parameters:
+      - description: Batch rate request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/rest.BatchRateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Exchange rates
+          schema:
+            $ref: '#/definitions/rest.BatchRateResponse'
+        "400":
+          description: Invalid request
+          schema:
+            type: string
+      summary: Get batch exchange rates
+      tags:
+      - Rate
+swagger: "2.0"

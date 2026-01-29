@@ -1,0 +1,255 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "rate.proto",
+    "version": "version not set"
+  },
+  "tags": [
+    {
+      "name": "RateService"
+    }
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/v1/convert": {
+      "post": {
+        "summary": "Convert converts an amount from one currency to another.",
+        "operationId": "RateService_Convert",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/rateConvertResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "description": "ConvertRequest is the request for Convert.",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/rateConvertRequest"
+            }
+          }
+        ],
+        "tags": [
+          "RateService"
+        ]
+      }
+    },
+    "/v1/rate/{base}/{quote}": {
+      "get": {
+        "summary": "GetRate retrieves the exchange rate for a base/quote pair.",
+        "operationId": "RateService_GetRate",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/rateRate"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "base",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "quote",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "RateService"
+        ]
+      }
+    },
+    "/v1/rates": {
+      "post": {
+        "summary": "GetRateBatch retrieves rates for multiple pairs.",
+        "operationId": "RateService_GetRateBatch",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/rateGetRateBatchResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "description": "GetRateBatchRequest is the request for GetRateBatch.",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/rateGetRateBatchRequest"
+            }
+          }
+        ],
+        "tags": [
+          "RateService"
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "protobufAny": {
+      "type": "object",
+      "properties": {
+        "@type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "rateConvertRequest": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "description": "ConvertRequest is the request for Convert."
+    },
+    "rateConvertResponse": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "number",
+          "format": "double"
+        },
+        "converted": {
+          "type": "number",
+          "format": "double"
+        },
+        "rate": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "description": "ConvertResponse is the response for Convert."
+    },
+    "rateGetRateBatchRequest": {
+      "type": "object",
+      "properties": {
+        "pairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/ratePair"
+          }
+        }
+      },
+      "description": "GetRateBatchRequest is the request for GetRateBatch."
+    },
+    "rateGetRateBatchResponse": {
+      "type": "object",
+      "properties": {
+        "rates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/rateRate"
+          }
+        }
+      },
+      "description": "GetRateBatchResponse is the response for GetRateBatch."
+    },
+    "ratePair": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "description": "Pair represents a trading pair."
+    },
+    "rateRate": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        },
+        "value": {
+          "type": "number",
+          "format": "double"
+        },
+        "source": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "description": "Rate represents an exchange rate."
+    },
+    "rpcStatus": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/protobufAny"
+          }
+        }
+      }
+    }
+  }
+}

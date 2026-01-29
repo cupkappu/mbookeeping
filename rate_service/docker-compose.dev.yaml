@@ -1,0 +1,24 @@
+# Rate Service Development Dependencies
+# Run with: docker-compose -f docker-compose.dev.yaml up -d
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: rate-service-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis_data:
+    driver: local
+
+networks:
+  default:
+    name: rate-service-network
