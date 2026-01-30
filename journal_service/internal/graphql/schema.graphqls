@@ -342,6 +342,12 @@ Root query type for fetching data
 """
 type Query {
   """
+  List all tenants
+  Returns all tenants in the system (admin operation)
+  """
+  tenants: [Tenant!]!
+
+  """
   List all accounts with optional filters
   Returns accounts filtered by type, currency, and status
   """
@@ -418,6 +424,15 @@ type Query {
 Root mutation type for modifying data
 """
 type Mutation {
+  """
+  Create a new tenant (admin operation)
+  This creates a new tenant and initializes their database tables
+  """
+  createTenant(
+    "Tenant name"
+    name: String!
+  ): Tenant!
+
   """
   Create a new account in the chart of accounts
   Account code must be unique within the tenant

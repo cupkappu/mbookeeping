@@ -11,16 +11,18 @@ import (
 )
 
 type Resolver struct {
-	accountSvc *service.AccountService
-	journalSvc *service.JournalEntryService
-	rateClient *service.RateClient
+	accountSvc  *service.AccountService
+	journalSvc  *service.JournalEntryService
+	rateClient  *service.RateClient
+	tenantRepo  repository.TenantRepositoryInterface
 }
 
-func NewResolver(accountSvc *service.AccountService, journalSvc *service.JournalEntryService, rateClient *service.RateClient) *Resolver {
+func NewResolver(accountSvc *service.AccountService, journalSvc *service.JournalEntryService, rateClient *service.RateClient, tenantRepo repository.TenantRepositoryInterface) *Resolver {
 	return &Resolver{
 		accountSvc: accountSvc,
 		journalSvc: journalSvc,
 		rateClient: rateClient,
+		tenantRepo: tenantRepo,
 	}
 }
 
@@ -28,8 +30,20 @@ type QueryResolver struct {
 	*Resolver
 }
 
+func (r *QueryResolver) Tenants(ctx context.Context) ([]*models.Tenant, error) {
+	return r.tenantRepo.List(ctx)
+}
+
 type MutationResolver struct {
 	*Resolver
+}
+
+func (r *MutationResolver) CreateTenant(ctx context.Context, name string) (*models.Tenant, error) {
+	tenant := &models.Tenant{Name: name}
+	if err := r.tenantRepo.Create(ctx, tenant); err != nil {
+		return nil, err
+	}
+	return tenant, nil
 }
 
 func (r *Resolver) Query() QueryResolver {

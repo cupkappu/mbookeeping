@@ -29,3 +29,9 @@ type JournalEntryRepositoryInterface interface {
 type TenantAwareRepository interface {
 	SetTenantID(tenantID string)
 }
+
+type TenantRepositoryInterface interface {
+	Create(ctx context.Context, tenant *models.Tenant) error
+	GetByID(ctx context.Context, id string) (*models.Tenant, error)
+	List(ctx context.Context) ([]*models.Tenant, error)
+}

@@ -20,10 +20,10 @@ type Handler struct {
 }
 
 // NewHandler creates a new GraphQL handler
-func NewHandler(accountRepo repository.AccountRepositoryInterface, entryRepo repository.JournalEntryRepositoryInterface, rateClient *service.RateClient) *Handler {
+func NewHandler(accountRepo repository.AccountRepositoryInterface, entryRepo repository.JournalEntryRepositoryInterface, rateClient *service.RateClient, tenantRepo repository.TenantRepositoryInterface) *Handler {
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, rateClient)
+	resolver := NewResolver(accountSvc, entrySvc, rateClient, tenantRepo)
 	return &Handler{resolver: resolver}
 }
 
@@ -94,6 +94,16 @@ func (h *Handler) execute(ctx context.Context, req GraphQLRequest) GraphQLRespon
 func (h *Handler) parseAndExecute(ctx context.Context, query string, vars map[string]interface{}) (interface{}, error) {
 	// Very basic query parsing for demonstration
 	// In production, use graphql-go/graphql or gqlgen's execution engine
+
+	// Check for tenants query FIRST (more specific than accounts)
+	if contains(query, "tenants") && !contains(query, "createTenant") {
+		return h.executeTenantsQuery(ctx)
+	}
+
+	// Check for createTenant mutation
+	if contains(query, "createTenant") {
+		return h.executeCreateTenantMutation(ctx, vars)
+	}
 
 	// Check for accountSummary query FIRST (more specific than accounts)
 	if contains(query, "accountSummary") {
@@ -397,6 +407,44 @@ func (h *Handler) executeCreateJournalEntryMutation(ctx context.Context, vars ma
 	}
 
 	return map[string]interface{}{"createJournalEntry": journalEntryToMap(entry)}, nil
+}
+
+func (h *Handler) executeTenantsQuery(ctx context.Context) (interface{}, error) {
+	tenants, err := h.resolver.tenantRepo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]interface{}, len(tenants))
+	for i, tenant := range tenants {
+		result[i] = tenantToMap(tenant)
+	}
+	return map[string]interface{}{"tenants": result}, nil
+}
+
+func (h *Handler) executeCreateTenantMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	name, ok := vars["name"].(string)
+	if !ok {
+		return nil, fmt.Errorf("name is required")
+	}
+
+	tenant := &models.Tenant{Name: name}
+	if err := h.resolver.tenantRepo.Create(ctx, tenant); err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"createTenant": tenantToMap(tenant)}, nil
+}
+
+func tenantToMap(t *models.Tenant) map[string]interface{} {
+	if t == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"id":        t.ID,
+		"name":      t.Name,
+		"createdAt": t.CreatedAt.Format(time.RFC3339),
+	}
 }
 
 func (h *Handler) executePostJournalEntryMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {

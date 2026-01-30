@@ -8,7 +8,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+
 	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/go-chi/cors"
 	"github.com/mbookeeping/journal_service/internal/config"
 	"github.com/mbookeeping/journal_service/internal/graphql"
 	"github.com/mbookeeping/journal_service/internal/repository"
@@ -36,9 +39,17 @@ func main() {
 	}
 	defer db.Close()
 
+	// Create tenants table if it doesn't exist
+	if err := createTenantsTable(context.Background(), db, cfg.ClickHouse.Database); err != nil {
+		log.Printf("Warning: Failed to create tenants table: %v", err)
+	}
+
 	// Initialize tenant-aware repositories
 	accountRepo := repository.NewTenantAwareAccountRepository(db)
 	entryRepo := repository.NewTenantAwareJournalEntryRepository(db)
+
+	// Initialize tenant repository
+	tenantRepo := repository.NewTenantRepository(db, cfg.ClickHouse.Database)
 
 	// Initialize rate service client (optional, may fail if rate_service is not available)
 	var rateClient *service.RateClient
@@ -65,7 +76,7 @@ func main() {
 	}
 
 	// Initialize GraphQL handler
-	gqlHandler := graphql.NewHandler(accountRepo, entryRepo, rateClient)
+	gqlHandler := graphql.NewHandler(accountRepo, entryRepo, rateClient, tenantRepo)
 
 	// Create a context-aware handler that sets tenant ID
 	handlerWithAuth := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,8 +104,14 @@ func main() {
 		http.Handle("/", playground.Handler("Journal API Playground", "/graphql"))
 	}
 
-	// GraphQL endpoint with authentication
-	http.Handle("/graphql", handlerWithAuth)
+	// GraphQL endpoint with authentication (with CORS)
+	corsHandler := cors.New(cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
+		AllowedHeaders:   []string{"Content-Type", "Authorization", "X-API-Key"},
+		AllowCredentials: false,
+	})
+	http.Handle("/graphql", corsHandler.Handler(handlerWithAuth))
 
 	addr := fmt.Sprintf("%s:%d", cfg.App.Host, cfg.App.Port)
 	log.Fatal(http.ListenAndServe(addr, nil))
@@ -137,8 +154,17 @@ func extractTenantID(r *http.Request, jwtSecret, apiKeyHeader string) string {
 	return ""
 }
 
-// init is a placeholder for any initialization code
-func init() {
-	// Prevent unused import warning
-	_ = context.Background()
+// createTenantsTable creates the shared tenants table if it doesn't exist
+func createTenantsTable(ctx context.Context, db clickhouse.Conn, database string) error {
+	query := fmt.Sprintf(`
+		CREATE TABLE IF NOT EXISTS %s.tenants (
+			id String,
+			name String,
+			created_at DateTime64(3),
+			updated_at DateTime64(3)
+		) ENGINE = ReplacingMergeTree(updated_at)
+		ORDER BY (id)
+		PRIMARY KEY (id)
+	`, database)
+	return db.Exec(ctx, query)
 }
