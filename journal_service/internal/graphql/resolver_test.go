@@ -17,10 +17,11 @@ func TestNewResolver(t *testing.T) {
 	t.Run("creates resolver with services", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
+		tenantRepo := mocks.NewMockTenantRepository()
 		accountSvc := service.NewAccountService(accountRepo)
 		entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
 
-		resolver := NewResolver(accountSvc, entrySvc, nil)
+		resolver := NewResolver(accountSvc, entrySvc, nil, tenantRepo)
 
 		assert.NotNil(t, resolver)
 		assert.Equal(t, accountSvc, resolver.accountSvc)
@@ -33,9 +34,10 @@ func TestResolver_Query(t *testing.T) {
 	t.Run("returns QueryResolver", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
+		tenantRepo := mocks.NewMockTenantRepository()
 		accountSvc := service.NewAccountService(accountRepo)
 		entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-		resolver := NewResolver(accountSvc, entrySvc, nil)
+		resolver := NewResolver(accountSvc, entrySvc, nil, tenantRepo)
 
 		q := resolver.Query()
 
@@ -50,7 +52,7 @@ func TestResolver_Mutation(t *testing.T) {
 		entryRepo := mocks.NewMockJournalEntryRepository()
 		accountSvc := service.NewAccountService(accountRepo)
 		entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-		resolver := NewResolver(accountSvc, entrySvc, nil)
+		resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 
 		m := resolver.Mutation()
 
@@ -64,7 +66,7 @@ func TestConvertedBalance(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns nil when target currency is empty", func(t *testing.T) {
@@ -102,7 +104,7 @@ func TestExchangeRate(t *testing.T) {
 		entryRepo := mocks.NewMockJournalEntryRepository()
 		accountSvc := service.NewAccountService(accountRepo)
 		entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-		resolver := NewResolver(accountSvc, entrySvc, nil)
+		resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 
 		acc := mocks.CreateTestAccount("acc-1", "1001", "Cash", models.AccountTypeAsset, "USD")
 		result, err := resolver.ExchangeRate(context.Background(), acc, "EUR")
@@ -117,7 +119,7 @@ func TestMutationResolver_CreateAccount(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 	mutRes := MutationResolver{Resolver: resolver}
 
@@ -144,7 +146,7 @@ func TestMutationResolver_UpdateAccount(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	mutRes := MutationResolver{Resolver: resolver}
 
@@ -172,7 +174,7 @@ func TestMutationResolver_CreateJournalEntry(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	mutRes := MutationResolver{Resolver: resolver}
 
@@ -210,7 +212,7 @@ func TestMutationResolver_PostJournalEntry(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	mutRes := MutationResolver{Resolver: resolver}
 
@@ -248,7 +250,7 @@ func TestQueryResolver_JournalEntries(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	queryRes := QueryResolver{Resolver: resolver}
 	mutRes := MutationResolver{Resolver: resolver}
@@ -286,7 +288,7 @@ func TestQueryResolver_JournalEntries(t *testing.T) {
 		entryRepo := mocks.NewMockJournalEntryRepository()
 		accountSvc := service.NewAccountService(accountRepo)
 		entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-		resolver := NewResolver(accountSvc, entrySvc, nil)
+		resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 		queryRes := QueryResolver{Resolver: resolver}
 		ctx := GetTenantIDContext(context.Background(), "tenant-1")
 
@@ -302,7 +304,7 @@ func TestQueryResolver_JournalEntry(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	queryRes := QueryResolver{Resolver: resolver}
 	mutRes := MutationResolver{Resolver: resolver}
@@ -347,7 +349,7 @@ func TestQueryResolver_TrialBalance(t *testing.T) {
 	entryRepo := mocks.NewMockJournalEntryRepository()
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc, nil)
+	resolver := NewResolver(accountSvc, entrySvc, nil, mocks.NewMockTenantRepository())
 	ctx := GetTenantIDContext(context.Background(), "tenant-1")
 	queryRes := QueryResolver{Resolver: resolver}
 	mutRes := MutationResolver{Resolver: resolver}
@@ -377,5 +379,61 @@ func TestQueryResolver_TrialBalance(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.NotNil(t, trialBalance)
+	})
+}
+
+func TestQueryResolver_Tenants(t *testing.T) {
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	tenantRepo := mocks.NewMockTenantRepository()
+	accountSvc := service.NewAccountService(accountRepo)
+	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
+	resolver := NewResolver(accountSvc, entrySvc, nil, tenantRepo)
+	queryRes := QueryResolver{Resolver: resolver}
+	ctx := context.Background()
+
+	t.Run("returns empty list when no tenants", func(t *testing.T) {
+		tenants, err := queryRes.Tenants(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, tenants)
+	})
+
+	t.Run("returns all tenants", func(t *testing.T) {
+		tenantRepo.Create(ctx, &models.Tenant{Name: "Tenant A"})
+		tenantRepo.Create(ctx, &models.Tenant{Name: "Tenant B"})
+
+		tenants, err := queryRes.Tenants(ctx)
+
+		require.NoError(t, err)
+		assert.Len(t, tenants, 2)
+	})
+}
+
+func TestMutationResolver_CreateTenant(t *testing.T) {
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	tenantRepo := mocks.NewMockTenantRepository()
+	accountSvc := service.NewAccountService(accountRepo)
+	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
+	resolver := NewResolver(accountSvc, entrySvc, nil, tenantRepo)
+	mutRes := MutationResolver{Resolver: resolver}
+	ctx := context.Background()
+
+	t.Run("creates tenant with valid name", func(t *testing.T) {
+		tenant, err := mutRes.CreateTenant(ctx, "New Company")
+
+		require.NoError(t, err)
+		assert.NotNil(t, tenant)
+		assert.NotEmpty(t, tenant.ID)
+		assert.Equal(t, "New Company", tenant.Name)
+		assert.False(t, tenant.CreatedAt.IsZero())
+	})
+
+	t.Run("generates unique IDs for each tenant", func(t *testing.T) {
+		tenant1, _ := mutRes.CreateTenant(ctx, "Company A")
+		tenant2, _ := mutRes.CreateTenant(ctx, "Company B")
+
+		assert.NotEqual(t, tenant1.ID, tenant2.ID)
 	})
 }

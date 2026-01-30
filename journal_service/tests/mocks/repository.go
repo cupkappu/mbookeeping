@@ -202,3 +202,44 @@ func CreateTestJournalLine(id, entryID, accountID string, direction models.LineD
 		CreatedAt: time.Now(),
 	}
 }
+
+type MockTenantRepository struct {
+	mu       sync.RWMutex
+	tenants  map[string]*models.Tenant
+}
+
+func NewMockTenantRepository() *MockTenantRepository {
+	return &MockTenantRepository{
+		tenants: make(map[string]*models.Tenant),
+	}
+}
+
+func (m *MockTenantRepository) Create(ctx context.Context, tenant *models.Tenant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tenant.ID == "" {
+		tenant.ID = uuid.New().String()
+	}
+	if tenant.CreatedAt.IsZero() {
+		tenant.CreatedAt = time.Now()
+	}
+	m.tenants[tenant.ID] = tenant
+	return nil
+}
+
+func (m *MockTenantRepository) GetByID(ctx context.Context, id string) (*models.Tenant, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.tenants[id], nil
+}
+
+func (m *MockTenantRepository) List(ctx context.Context) ([]*models.Tenant, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var result []*models.Tenant
+	for _, tenant := range m.tenants {
+		result = append(result, tenant)
+	}
+	return result, nil
+}

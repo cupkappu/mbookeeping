@@ -20,8 +20,9 @@ func TestNewHandler(t *testing.T) {
 	t.Run("creates handler with repositories", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
+		tenantRepo := mocks.NewMockTenantRepository()
 
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		handler := NewHandler(accountRepo, entryRepo, nil, tenantRepo)
 
 		assert.NotNil(t, handler)
 		assert.NotNil(t, handler.resolver)
@@ -32,7 +33,8 @@ func TestHandler_ServeHTTP(t *testing.T) {
 	t.Run("returns method not allowed for GET", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		tenantRepo := mocks.NewMockTenantRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, tenantRepo)
 
 		req := httptest.NewRequest(http.MethodGet, "/graphql", nil)
 		rr := httptest.NewRecorder()
@@ -45,7 +47,7 @@ func TestHandler_ServeHTTP(t *testing.T) {
 	t.Run("returns bad request for empty body", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 		req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(""))
 		rr := httptest.NewRecorder()
@@ -58,7 +60,7 @@ func TestHandler_ServeHTTP(t *testing.T) {
 	t.Run("returns bad request for invalid JSON", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 		req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader("not valid json"))
 		rr := httptest.NewRecorder()
@@ -73,7 +75,7 @@ func TestHandler_writeError(t *testing.T) {
 	t.Run("writes error response", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 		rr := httptest.NewRecorder()
 		handler.writeError(rr, http.StatusBadRequest, "test error")
@@ -91,7 +93,7 @@ func TestHandler_execute(t *testing.T) {
 	t.Run("returns error for invalid query", func(t *testing.T) {
 		accountRepo := mocks.NewMockAccountRepository()
 		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil)
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 		ctx := context.Background()
 		resp := handler.execute(ctx, GraphQLRequest{
@@ -173,9 +175,9 @@ func TestGraphQLError(t *testing.T) {
 }
 
 func TestHandler_ParseAndExecute(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns unsupported query error", func(t *testing.T) {
@@ -377,9 +379,9 @@ func TestHandler_ParseAndExecute(t *testing.T) {
 }
 
 func TestHandler_ExecuteAccountsQuery(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns empty accounts list", func(t *testing.T) {
@@ -406,9 +408,9 @@ func TestHandler_ExecuteAccountsQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteAccountQuery(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -429,9 +431,9 @@ func TestHandler_ExecuteAccountQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteJournalEntriesQuery(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns empty entries list", func(t *testing.T) {
@@ -454,9 +456,9 @@ func TestHandler_ExecuteJournalEntriesQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteJournalEntryQuery(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -477,9 +479,9 @@ func TestHandler_ExecuteJournalEntryQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteTrialBalanceQuery(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns trial balance", func(t *testing.T) {
@@ -507,9 +509,9 @@ func TestHandler_ExecuteTrialBalanceQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteCreateAccountMutation(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing input", func(t *testing.T) {
@@ -537,9 +539,9 @@ func TestHandler_ExecuteCreateAccountMutation(t *testing.T) {
 }
 
 func TestHandler_ExecuteUpdateAccountMutation(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -574,9 +576,9 @@ func TestHandler_ExecuteUpdateAccountMutation(t *testing.T) {
 }
 
 func TestHandler_ExecuteCreateJournalEntryMutation(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing input", func(t *testing.T) {
@@ -629,9 +631,9 @@ func TestHandler_ExecuteCreateJournalEntryMutation(t *testing.T) {
 }
 
 func TestHandler_ExecutePostJournalEntryMutation(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -652,9 +654,9 @@ func TestHandler_ExecutePostJournalEntryMutation(t *testing.T) {
 }
 
 func TestHandler_AccountToMap(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 	t.Run("returns nil for nil account", func(t *testing.T) {
 		result := handler.accountToMap(nil, nil)
@@ -678,9 +680,9 @@ func TestHandler_AccountToMap(t *testing.T) {
 }
 
 func TestHandler_AccountSummaryToMap(t *testing.T) {
-	accountRepo := mocks.NewMockAccountRepository()
-	entryRepo := mocks.NewMockJournalEntryRepository()
-	handler := NewHandler(accountRepo, entryRepo, nil)
+		accountRepo := mocks.NewMockAccountRepository()
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 	t.Run("returns nil for nil summary", func(t *testing.T) {
 		result := handler.accountSummaryToMap(nil, nil)
@@ -781,5 +783,84 @@ func TestParseDecimal(t *testing.T) {
 	t.Run("returns zero for unknown type", func(t *testing.T) {
 		result := parseDecimal(nil)
 		assert.True(t, result.IsZero())
+	})
+}
+
+func TestHandler_ExecuteTenantsQuery(t *testing.T) {
+	tenantRepo := mocks.NewMockTenantRepository()
+	handler := NewHandler(nil, nil, nil, tenantRepo)
+	ctx := context.Background()
+
+	t.Run("returns empty list when no tenants", func(t *testing.T) {
+		result, err := handler.executeTenantsQuery(ctx)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, result)
+		data := result.(map[string]interface{})
+		tenants := data["tenants"].([]interface{})
+		assert.Empty(t, tenants)
+	})
+
+	t.Run("returns all tenants", func(t *testing.T) {
+		// Create some tenants
+		tenantRepo.Create(ctx, &models.Tenant{Name: "Tenant A"})
+		tenantRepo.Create(ctx, &models.Tenant{Name: "Tenant B"})
+
+		result, err := handler.executeTenantsQuery(ctx)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, result)
+		data := result.(map[string]interface{})
+		tenants := data["tenants"].([]interface{})
+		assert.Len(t, tenants, 2)
+	})
+}
+
+func TestHandler_ExecuteCreateTenantMutation(t *testing.T) {
+	tenantRepo := mocks.NewMockTenantRepository()
+	handler := NewHandler(nil, nil, nil, tenantRepo)
+	ctx := context.Background()
+
+	t.Run("returns error for missing name", func(t *testing.T) {
+		result, err := handler.executeCreateTenantMutation(ctx, nil)
+
+		assert.Error(t, err)
+		assert.Nil(t, result)
+		assert.Contains(t, err.Error(), "name is required")
+	})
+
+	t.Run("creates tenant with valid name", func(t *testing.T) {
+		vars := map[string]interface{}{"name": "Test Company"}
+		result, err := handler.executeCreateTenantMutation(ctx, vars)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, result)
+		data := result.(map[string]interface{})
+		createTenant := data["createTenant"].(map[string]interface{})
+		assert.NotEmpty(t, createTenant["id"])
+		assert.Equal(t, "Test Company", createTenant["name"])
+		assert.NotNil(t, createTenant["createdAt"])
+	})
+}
+
+func TestTenantToMap(t *testing.T) {
+	t.Run("returns nil for nil tenant", func(t *testing.T) {
+		result := tenantToMap(nil)
+
+		assert.Nil(t, result)
+	})
+
+	t.Run("converts tenant with all fields", func(t *testing.T) {
+		tenant := &models.Tenant{
+			ID:        "tenant-123",
+			Name:      "Test Company",
+			CreatedAt: time.Date(2024, 1, 15, 10, 30, 0, 0, time.UTC),
+		}
+		result := tenantToMap(tenant)
+
+		assert.NotNil(t, result)
+		assert.Equal(t, "tenant-123", result["id"])
+		assert.Equal(t, "Test Company", result["name"])
+		assert.Contains(t, result["createdAt"], "2024-01-15")
 	})
 }

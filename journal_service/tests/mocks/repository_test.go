@@ -264,3 +264,59 @@ func TestCreateTestJournalLine(t *testing.T) {
 	assert.Equal(t, "USD", line.Currency)
 	assert.False(t, line.CreatedAt.IsZero())
 }
+
+func TestMockTenantRepository(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("creates tenant with auto-generated ID", func(t *testing.T) {
+		repo := NewMockTenantRepository()
+		tenant := &models.Tenant{Name: "Test Company"}
+
+		err := repo.Create(ctx, tenant)
+
+		require.NoError(t, err)
+		assert.NotEmpty(t, tenant.ID)
+		assert.Equal(t, "Test Company", tenant.Name)
+	})
+
+	t.Run("retrieves tenant by ID", func(t *testing.T) {
+		repo := NewMockTenantRepository()
+		tenant := &models.Tenant{Name: "Test Tenant"}
+		repo.Create(ctx, tenant)
+
+		retrieved, err := repo.GetByID(ctx, tenant.ID)
+
+		require.NoError(t, err)
+		assert.NotNil(t, retrieved)
+		assert.Equal(t, tenant.ID, retrieved.ID)
+		assert.Equal(t, "Test Tenant", retrieved.Name)
+	})
+
+	t.Run("returns nil for non-existent ID", func(t *testing.T) {
+		repo := NewMockTenantRepository()
+		retrieved, err := repo.GetByID(ctx, "non-existent")
+
+		require.NoError(t, err)
+		assert.Nil(t, retrieved)
+	})
+
+	t.Run("lists all tenants", func(t *testing.T) {
+		repo := NewMockTenantRepository()
+		repo.Create(ctx, &models.Tenant{Name: "Tenant A"})
+		repo.Create(ctx, &models.Tenant{Name: "Tenant B"})
+
+		tenants, err := repo.List(ctx)
+
+		require.NoError(t, err)
+		assert.Len(t, tenants, 2)
+	})
+
+	t.Run("returns empty list when no tenants", func(t *testing.T) {
+		repo := NewMockTenantRepository()
+
+		tenants, err := repo.List(ctx)
+
+		require.NoError(t, err)
+		assert.Empty(t, tenants)
+	})
+}
