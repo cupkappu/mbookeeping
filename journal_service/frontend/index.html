@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Journal Service - Simple Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; padding: 20px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    h1 { color: #333; margin-bottom: 20px; }
+    h2 { color: #555; margin: 20px 0 10px; font-size: 18px; }
+
+    .section { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+
+    .form-group { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; font-weight: 500; color: #555; font-size: 14px; }
+    input, select { width: 100%; padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+    input:focus, select:focus { outline: none; border-color: #4a90d9; }
+
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .col { flex: 1; min-width: 150px; }
+
+    button { background: #4a90d9; color: #fff; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    button:hover { background: #357abd; }
+    button.secondary { background: #6c757d; }
+    button.danger { background: #dc3545; }
+    button.success { background: #28a745; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+    th { background: #f8f9fa; font-weight: 600; color: #555; }
+    tr:hover { background: #f8f9fa; }
+
+    .balance-check { padding: 10px; border-radius: 4px; margin: 10px 0; font-weight: 500; }
+    .balanced { background: #d4edda; color: #155724; }
+    .unbalanced { background: #f8d7da; color: #721c24; }
+
+    .status { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+    .status-DRAFT { background: #fff3cd; color: #856404; }
+    .status-POSTED { background: #d4edda; color: #155724; }
+    .status-VOIDED { background: #f8d7da; color: #721c24; }
+
+    .tab-nav { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #e9ecef; padding-bottom: 10px; }
+    .tab-nav button { background: transparent; color: #666; border: 2px solid transparent; }
+    .tab-nav button.active { border-color: #4a90d9; color: #4a90d9; }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .error { background: #f8d7da; color: #721c24; padding: 10px; border-radius: 4px; margin: 10px 0; font-size: 14px; }
+    .success { background: #d4edda; color: #155724; padding: 10px; border-radius: 4px; margin: 10px 0; font-size: 14px; }
+
+    .line-row { display: flex; gap: 10px; align-items: center; padding: 10px; background: #f8f9fa; border-radius: 4px; margin-bottom: 8px; }
+    .line-row input, .line-row select { flex: 1; }
+    .line-row button { flex: 0; padding: 6px 12px; }
+
+    .trial-balance-row { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #eee; }
+    .trial-balance-row.total { font-weight: 600; background: #f8f9fa; }
+
+    .amount { font-family: 'Monaco', 'Menlo', monospace; text-align: right; }
+    .debit { color: #28a745; }
+    .credit { color: #dc3545; }
+    .net { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Journal Service Dashboard</h1>
+
+    <div class="section">
+      <h2>Configuration</h2>
+      <div class="row">
+        <div class="col">
+          <div class="form-group">
+            <label>API Endpoint</label>
+            <input type="text" id="apiEndpoint" value="http://localhost:8082/graphql">
+          </div>
+        </div>
+        <div class="col">
+          <div class="form-group">
+            <label>JWT Token</label>
+            <input type="text" id="jwtToken" placeholder="Enter your JWT token">
+          </div>
+        </div>
+        <div class="col" style="flex: 0 0 auto;">
+          <div class="form-group">
+            <label>&nbsp;</label>
+            <button onclick="loadData()">Load Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-nav">
+      <button class="active" onclick="showTab('accounts')">Accounts</button>
+      <button onclick="showTab('entries')">Journal Entries</button>
+      <button onclick="showTab('createEntry')">Create Entry</button>
+      <button onclick="showTab('trialBalance')">Trial Balance</button>
+    </div>
+
+    <!-- Accounts Tab -->
+    <div id="tab-accounts" class="tab-content active">
+      <div class="section">
+        <h2>Create Account</h2>
+        <div class="row">
+          <div class="col">
+            <div class="form-group">
+              <label>Code</label>
+              <input type="text" id="accountCode" placeholder="e.g., 1001">
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-group">
+              <label>Name</label>
+              <input type="text" id="accountName" placeholder="e.g., Cash">
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-group">
+              <label>Type</label>
+              <select id="accountType">
+                <option value="ASSET">ASSET</option>
+                <option value="LIABILITY">LIABILITY</option>
+                <option value="EQUITY">EQUITY</option>
+                <option value="INCOME">INCOME</option>
+                <option value="EXPENSE">EXPENSE</option>
+              </select>
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-group">
+              <label>Currency</label>
+              <input type="text" id="accountCurrency" value="USD" placeholder="USD">
+            </div>
+          </div>
+          <div class="col" style="flex: 0 0 auto;">
+            <div class="form-group">
+              <label>&nbsp;</label>
+              <button onclick="createAccount()">Create</button>
+            </div>
+          </div>
+        </div>
+        <div id="createAccountResult"></div>
+      </div>
+
+      <div class="section">
+        <h2>Accounts List</h2>
+        <button class="secondary" onclick="loadAccounts()">Refresh</button>
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Currency</th>
+              <th>Balance</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="accountsTable">
+            <tr><td colspan="6" style="text-align: center; color: #999;">Load data to view accounts</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Journal Entries Tab -->
+    <div id="tab-entries" class="tab-content">
+      <div class="section">
+        <h2>Filter Entries</h2>
+        <div class="row">
+          <div class="col">
+            <div class="form-group">
+              <label>From Date</label>
+              <input type="date" id="filterFrom">
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-group">
+              <label>To Date</label>
+              <input type="date" id="filterTo">
+            </div>
+          </div>
+          <div class="col" style="flex: 0 0 auto;">
+            <div class="form-group">
+              <label>&nbsp;</label>
+              <button onclick="loadEntries()">Filter</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Journal Entries</h2>
+        <button class="secondary" onclick="loadEntries()">Refresh</button>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Status</th>
+              <th>Debit</th>
+              <th>Credit</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="entriesTable">
+            <tr><td colspan="6" style="text-align: center; color: #999;">Load data to view entries</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Create Entry Tab -->
+    <div id="tab-createEntry" class="tab-content">
+      <div class="section">
+        <h2>Create Journal Entry</h2>
+        <div class="row">
+          <div class="col">
+            <div class="form-group">
+              <label>Date</label>
+              <input type="date" id="entryDate">
+            </div>
+          </div>
+          <div class="col">
+            <div class="form-group">
+              <label>Description</label>
+              <input type="text" id="entryDescription" placeholder="Transaction description">
+            </div>
+          </div>
+        </div>
+
+        <h3>Line Items</h3>
+        <div id="lineItems"></div>
+        <button class="secondary" onclick="addLineItem()" style="margin-top: 10px;">+ Add Line</button>
+
+        <div class="balance-check" id="balanceCheck">
+          Total Debit: 0.00 | Total Credit: 0.00 | Difference: 0.00
+        </div>
+
+        <button onclick="createJournalEntry()" id="submitEntryBtn" style="margin-top: 10px;">Create Journal Entry</button>
+        <div id="createEntryResult"></div>
+      </div>
+    </div>
+
+    <!-- Trial Balance Tab -->
+    <div id="tab-trialBalance" class="tab-content">
+      <div class="section">
+        <h2>Trial Balance</h2>
+        <div class="row">
+          <div class="col">
+            <div class="form-group">
+              <label>As of Date</label>
+              <input type="date" id="trialBalanceDate">
+            </div>
+          </div>
+          <div class="col" style="flex: 0 0 auto;">
+            <div class="form-group">
+              <label>&nbsp;</label>
+              <button onclick="loadTrialBalance()">Generate</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="trialBalanceResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let accounts = [];
+    let entryLines = [];
+
+    function showTab(tab) {
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-nav button').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + tab).classList.add('active');
+      event.target.classList.add('active');
+    }
+
+    async function graphql(query, variables = {}) {
+      const endpoint = document.getElementById('apiEndpoint').value;
+      const token = document.getElementById('jwtToken').value;
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token && { 'Authorization': `Bearer ${token}` })
+        },
+        body: JSON.stringify({ query, variables })
+      });
+
+      const result = await response.json();
+      if (result.errors) {
+        throw new Error(result.errors[0].message);
+      }
+      return result.data;
+    }
+
+    async function loadData() {
+      await loadAccounts();
+      await loadEntries();
+    }
+
+    async function loadAccounts() {
+      try {
+        const data = await graphql('{ accounts { id code name type currency balance status } }');
+        accounts = data.accounts;
+        renderAccounts();
+      } catch (e) {
+        document.getElementById('accountsTable').innerHTML = `<tr><td colspan="6" class="error">Error: ${e.message}</td></tr>`;
+      }
+    }
+
+    function renderAccounts() {
+      const tbody = document.getElementById('accountsTable');
+      if (accounts.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #999;">No accounts found</td></tr>';
+        return;
+      }
+      tbody.innerHTML = accounts.map(a => `
+        <tr>
+          <td>${a.code}</td>
+          <td>${a.name}</td>
+          <td>${a.type}</td>
+          <td>${a.currency}</td>
+          <td class="amount">${parseFloat(a.balance).toFixed(2)}</td>
+          <td><span class="status status-${a.status}">${a.status}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    async function createAccount() {
+      const input = {
+        code: document.getElementById('accountCode').value,
+        name: document.getElementById('accountName').value,
+        type: document.getElementById('accountType').value,
+        currency: document.getElementById('accountCurrency').value
+      };
+
+      const resultDiv = document.getElementById('createAccountResult');
+      resultDiv.innerHTML = '';
+
+      try {
+        const data = await graphql(`
+          mutation CreateAccount($input: CreateAccountInput!) {
+            createAccount(input: $input) { id code name balance }
+          }
+        `, { input });
+
+        resultDiv.innerHTML = `<div class="success">Account created: ${data.createAccount.code} - ${data.createAccount.name}</div>`;
+        document.getElementById('accountCode').value = '';
+        document.getElementById('accountName').value = '';
+        loadAccounts();
+      } catch (e) {
+        resultDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+      }
+    }
+
+    async function loadEntries() {
+      const from = document.getElementById('filterFrom').value;
+      const to = document.getElementById('filterTo').value;
+
+      let query = '{ journalEntries';
+      if (from || to) {
+        query += '(';
+        if (from) query += `from: "${from}"`;
+        if (from && to) query += ', ';
+        if (to) query += `to: "${to}"`;
+        query += ')';
+      }
+      query += ' { id date description status drTotal crTotal } }';
+
+      try {
+        const data = await graphql(query);
+        renderEntries(data.journalEntries);
+      } catch (e) {
+        document.getElementById('entriesTable').innerHTML = `<tr><td colspan="6" class="error">Error: ${e.message}</td></tr>`;
+      }
+    }
+
+    function renderEntries(entries) {
+      const tbody = document.getElementById('entriesTable');
+      if (entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #999;">No entries found</td></tr>';
+        return;
+      }
+      tbody.innerHTML = entries.map(e => `
+        <tr>
+          <td>${e.date}</td>
+          <td>${e.description || '-'}</td>
+          <td><span class="status status-${e.status}">${e.status}</span></td>
+          <td class="amount debit">${parseFloat(e.drTotal).toFixed(2)}</td>
+          <td class="amount credit">${parseFloat(e.crTotal).toFixed(2)}</td>
+          <td>
+            ${e.status === 'DRAFT' ? `<button class="success" onclick="postEntry('${e.id}')">Post</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function postEntry(id) {
+      try {
+        const data = await graphql(`
+          mutation PostEntry($id: ID!) {
+            postJournalEntry(id: $id) { id status }
+          }
+        `, { id });
+
+        alert(`Entry ${data.postJournalEntry.id} posted successfully!`);
+        loadEntries();
+      } catch (e) {
+        alert(`Error: ${e.message}`);
+      }
+    }
+
+    function addLineItem() {
+      entryLines.push({ accountId: '', direction: 'DEBIT', amount: '', currency: 'USD' });
+      renderLineItems();
+    }
+
+    function removeLineItem(index) {
+      entryLines.splice(index, 1);
+      renderLineItems();
+    }
+
+    function updateLineItem(index, field, value) {
+      entryLines[index][field] = value;
+      if (field === 'accountId') {
+        const account = accounts.find(a => a.id === value);
+        if (account && !entryLines[index].currency) {
+          entryLines[index].currency = account.currency;
+        }
+      }
+      renderLineItems();
+    }
+
+    function renderLineItems() {
+      const container = document.getElementById('lineItems');
+      container.innerHTML = entryLines.map((line, i) => `
+        <div class="line-row">
+          <select onchange="updateLineItem(${i}, 'accountId', this.value)">
+            <option value="">Select Account</option>
+            ${accounts.map(a => `<option value="${a.id}">${a.code} - ${a.name}</option>`).join('')}
+          </select>
+          <select onchange="updateLineItem(${i}, 'direction', this.value)">
+            <option value="DEBIT" ${line.direction === 'DEBIT' ? 'selected' : ''}>DEBIT</option>
+            <option value="CREDIT" ${line.direction === 'CREDIT' ? 'selected' : ''}>CREDIT</option>
+          </select>
+          <input type="text" placeholder="Amount" value="${line.amount}" onchange="updateLineItem(${i}, 'amount', this.value)">
+          <input type="text" placeholder="Currency" value="${line.currency}" style="width: 80px;" onchange="updateLineItem(${i}, 'currency', this.value)">
+          <button class="danger" onclick="removeLineItem(${i})">X</button>
+        </div>
+      `).join('');
+
+      updateBalanceCheck();
+    }
+
+    function updateBalanceCheck() {
+      let drTotal = 0, crTotal = 0;
+      entryLines.forEach(line => {
+        const amt = parseFloat(line.amount) || 0;
+        if (line.direction === 'DEBIT') drTotal += amt;
+        else crTotal += amt;
+      });
+
+      const diff = drTotal - crTotal;
+      const el = document.getElementById('balanceCheck');
+      el.innerHTML = `
+        Total Debit: ${drTotal.toFixed(2)} |
+        Total Credit: ${crTotal.toFixed(2)} |
+        Difference: ${diff.toFixed(2)}
+      `;
+      el.className = 'balance-check ' + (Math.abs(diff) < 0.01 ? 'balanced' : 'unbalanced');
+    }
+
+    async function createJournalEntry() {
+      if (entryLines.length < 2) {
+        alert('At least 2 lines required');
+        return;
+      }
+
+      let drTotal = 0, crTotal = 0;
+      entryLines.forEach(line => {
+        const amt = parseFloat(line.amount) || 0;
+        if (line.direction === 'DEBIT') drTotal += amt;
+        else crTotal += amt;
+      });
+
+      if (Math.abs(drTotal - crTotal) >= 0.01) {
+        alert('Debits and credits must balance');
+        return;
+      }
+
+      const input = {
+        date: document.getElementById('entryDate').value,
+        description: document.getElementById('entryDescription').value,
+        lines: entryLines.map(l => ({
+          accountId: l.accountId,
+          direction: l.direction,
+          amount: l.amount.toString(),
+          currency: l.currency
+        }))
+      };
+
+      const resultDiv = document.getElementById('createEntryResult');
+      resultDiv.innerHTML = '';
+
+      try {
+        const data = await graphql(`
+          mutation CreateEntry($input: CreateJournalEntryInput!) {
+            createJournalEntry(input: $input) { id status drTotal crTotal }
+          }
+        `, { input });
+
+        resultDiv.innerHTML = `<div class="success">Entry created: ${data.createJournalEntry.id}</div>`;
+        entryLines = [];
+        document.getElementById('entryDate').value = '';
+        document.getElementById('entryDescription').value = '';
+        renderLineItems();
+        loadEntries();
+        loadAccounts();
+      } catch (e) {
+        resultDiv.innerHTML = `<div class="error">Error: ${e.message}</div>`;
+      }
+    }
+
+    async function loadTrialBalance() {
+      const date = document.getElementById('trialBalanceDate').value;
+      if (!date) {
+        alert('Please select a date');
+        return;
+      }
+
+      try {
+        const data = await graphql(`
+          query TrialBalance($date: Date!) {
+            trialBalance(date: $date) {
+              accountCode accountName accountType drBalance crBalance netBalance
+            }
+          }
+        `, { date });
+
+        renderTrialBalance(data.trialBalance);
+      } catch (e) {
+        document.getElementById('trialBalanceResult').innerHTML = `<div class="error">Error: ${e.message}</div>`;
+      }
+    }
+
+    function renderTrialBalance(items) {
+      if (items.length === 0) {
+        document.getElementById('trialBalanceResult').innerHTML = '<p style="color: #999;">No data for trial balance</p>';
+        return;
+      }
+
+      let totalDr = 0, totalCr = 0;
+      const html = `
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Account</th>
+              <th>Type</th>
+              <th class="amount">Debit</th>
+              <th class="amount">Credit</th>
+              <th class="amount">Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(item => {
+              totalDr += parseFloat(item.drBalance);
+              totalCr += parseFloat(item.crBalance);
+              return `
+                <tr>
+                  <td>${item.accountCode}</td>
+                  <td>${item.accountName}</td>
+                  <td>${item.accountType}</td>
+                  <td class="amount debit">${parseFloat(item.drBalance).toFixed(2)}</td>
+                  <td class="amount credit">${parseFloat(item.crBalance).toFixed(2)}</td>
+                  <td class="amount net">${parseFloat(item.netBalance).toFixed(2)}</td>
+                </tr>
+              `;
+            }).join('')}
+            <tr class="trial-balance-row total">
+              <td colspan="3">Totals</td>
+              <td class="amount debit">${totalDr.toFixed(2)}</td>
+              <td class="amount credit">${totalCr.toFixed(2)}</td>
+              <td class="amount net">${(totalDr - totalCr).toFixed(2)}</td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+
+      document.getElementById('trialBalanceResult').innerHTML = html;
+    }
+
+    // Set default date to today
+    document.getElementById('entryDate').valueAsDate = new Date();
+    document.getElementById('trialBalanceDate').valueAsDate = new Date();
+  </script>
+</body>
+</html>

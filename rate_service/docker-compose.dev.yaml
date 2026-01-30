@@ -1,5 +1,4 @@
 # Rate Service Development Dependencies
-# Run with: docker-compose -f docker-compose.dev.yaml up -d
 
 services:
   redis:
@@ -15,9 +14,9 @@ services:
       timeout: 3s
       retries: 5
 
-volumes:
-  redis_data:
-    driver: local
+#volumes:
+#  redis_data:
+#    driver: local
 
 networks:
   default:
