@@ -86,40 +86,48 @@ func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provide
 		}
 	}
 
-	// Try to get from graph (path calculation)
-	if base != quote {
-		path, err := s.graph.FindBestPath(base, quote)
-		if err == nil && path != nil && len(path.Edges) > 0 {
-			s.logger.Debug("Path found",
-				zap.String("base", base),
-				zap.String("quote", quote),
-				zap.Float64("rate", path.Rate))
+	// Try providers in priority order (aggregator returns first successful rate)
+	rate, err := s.aggregator.GetBestRate(ctx, base, quote)
+	if err == nil {
+		// Success from provider, cache and return
+		ttl := s.aggregator.TTL()
+		if ttl == 0 {
+			ttl = 5 * time.Minute
+		}
+		_ = s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl)
+		return rate, nil
+	}
 
-			return &provider.Rate{
-				Base:      base,
-				Quote:     quote,
-				Value:     path.Rate,
-				Source:    "path",
-				UpdatedAt: time.Now(),
-			}, nil
+	// All providers failed, try graph path as fallback ONLY if both currencies exist in graph
+	if base != quote {
+		// Check if both currencies exist in the graph
+		hasBase := s.graph.HasCurrency(base)
+		hasQuote := s.graph.HasCurrency(quote)
+		if hasBase && hasQuote {
+			path, err := s.graph.FindBestPath(base, quote)
+			if err == nil && path != nil && len(path.Edges) > 0 {
+				s.logger.Debug("Path found as fallback",
+					zap.String("base", base),
+					zap.String("quote", quote),
+					zap.Float64("rate", path.Rate))
+
+				fallbackRate := &provider.Rate{
+					Base:      base,
+					Quote:     quote,
+					Value:     path.Rate,
+					Source:    "path",
+					UpdatedAt: time.Now(),
+				}
+
+				// Cache the fallback rate
+				ttl := 2 * time.Minute
+				_ = s.rateCache.SetRate(ctx, base, quote, fallbackRate.Value, fallbackRate.Source, ttl)
+				return fallbackRate, nil
+			}
 		}
 	}
 
-	// Fall back to aggregator
-	rate, err := s.aggregator.GetBestRate(ctx, base, quote)
-	if err != nil {
-		return nil, fmt.Errorf("rate not found for %s/%s: %w", base, quote, err)
-	}
-
-	// Cache the result
-	ttl := s.aggregator.TTL()
-	if ttl == 0 {
-		ttl = 5 * time.Minute
-	}
-
-	_ = s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl)
-
-	return rate, nil
+	return nil, fmt.Errorf("rate not found for %s/%s: %w", base, quote, err)
 }
 
 // GetRateBatch retrieves rates for multiple pairs.

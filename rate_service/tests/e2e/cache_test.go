@@ -18,7 +18,7 @@ func TestCacheLayer(t *testing.T) {
 	// TC-013: Cache hit verification
 	t.Run("TC-013_CacheHitVerification", func(t *testing.T) {
 		// Skip if server not running
-		if !isPortInUse(8080) {
+		if !isPortInUse(8081) {
 			t.Skip("Server not running, skipping test")
 		}
 
@@ -58,7 +58,7 @@ func TestCacheLayer(t *testing.T) {
 	// TC-014: Redis cache verification
 	t.Run("TC-014_RedisCacheVerification", func(t *testing.T) {
 		// Skip if server not running
-		if !isPortInUse(8080) {
+		if !isPortInUse(8081) {
 			t.Skip("Server not running, skipping test")
 		}
 

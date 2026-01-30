@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -25,6 +26,10 @@ import (
 )
 
 func main() {
+	// Parse command line flags
+	configPath := flag.String("config", "", "Path to config file")
+	flag.Parse()
+
 	// Initialize logger
 	logger, err := zap.NewProduction()
 	if err != nil {
@@ -35,7 +40,10 @@ func main() {
 
 	// Load configuration
 	cfgPath := "configs/config.yaml"
-	if envPath := os.Getenv("CONFIG_PATH"); envPath != "" {
+	// CLI flag takes priority, then environment variable
+	if *configPath != "" {
+		cfgPath = *configPath
+	} else if envPath := os.Getenv("CONFIG_PATH"); envPath != "" {
 		cfgPath = envPath
 	}
 

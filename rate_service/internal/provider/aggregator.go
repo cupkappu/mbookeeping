@@ -9,18 +9,20 @@ import (
 
 // AggregatorProvider combines multiple providers and selects the best rate.
 type AggregatorProvider struct {
-	name      string
-	ttl       time.Duration
-	providers map[string]Provider
-	mu        sync.RWMutex
+	name         string
+	ttl          time.Duration
+	providers    map[string]Provider
+	providerOrder []string // maintains registration order for priority
+	mu           sync.RWMutex
 }
 
 // NewAggregatorProvider creates a new AggregatorProvider.
 func NewAggregatorProvider(name string, ttl time.Duration) *AggregatorProvider {
 	return &AggregatorProvider{
-		name:      name,
-		ttl:       ttl,
-		providers: make(map[string]Provider),
+		name:         name,
+		ttl:          ttl,
+		providers:    make(map[string]Provider),
+		providerOrder: make([]string, 0),
 	}
 }
 
@@ -43,6 +45,7 @@ func (p *AggregatorProvider) Register(provider Provider) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.providers[provider.Name()] = provider
+	p.providerOrder = append(p.providerOrder, provider.Name())
 }
 
 // GetProviders returns all registered providers.
@@ -83,55 +86,32 @@ func (p *AggregatorProvider) GetRate(ctx context.Context, base, quote string) (*
 }
 
 // GetBestRate returns the best rate from all providers.
+// Providers are called sequentially in order of registration (priority).
+// The first successful rate is returned.
 func (p *AggregatorProvider) GetBestRate(ctx context.Context, base, quote string) (*Rate, error) {
 	p.mu.RLock()
-	providers := make([]Provider, 0, len(p.providers))
-	for _, prov := range p.providers {
-		providers = append(providers, prov)
+	providers := make([]Provider, 0, len(p.providerOrder))
+	for _, name := range p.providerOrder {
+		if prov, ok := p.providers[name]; ok {
+			providers = append(providers, prov)
+		}
 	}
 	p.mu.RUnlock()
 
-	var bestRate *Rate
-	var bestSource string
-
-	var wg sync.WaitGroup
-	results := make(chan *Rate, len(providers))
-
+	var lastErr error
 	for _, prov := range providers {
-		wg.Add(1)
-		go func(provider Provider) {
-			defer wg.Done()
-			rate, err := provider.GetRate(ctx, base, quote)
-			if err != nil {
-				return
-			}
-			results <- rate
-		}(prov)
-	}
-
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	for rate := range results {
-		if bestRate == nil || rate.Value > bestRate.Value {
-			bestRate = rate
-			bestSource = rate.Source
+		rate, err := prov.GetRate(ctx, base, quote)
+		if err != nil {
+			lastErr = err
+			continue // try next provider
 		}
+		return rate, nil
 	}
 
-	if bestRate == nil {
-		return nil, fmt.Errorf("no provider has rate for %s/%s", base, quote)
+	if lastErr != nil {
+		return nil, fmt.Errorf("no provider has rate for %s/%s: %v", base, quote, lastErr)
 	}
-
-	return &Rate{
-		Base:      base,
-		Quote:     quote,
-		Value:     bestRate.Value,
-		Source:    bestSource,
-		UpdatedAt: time.Now(),
-	}, nil
+	return nil, fmt.Errorf("no provider has rate for %s/%s", base, quote)
 }
 
 // GetAllRates returns rates from all providers.

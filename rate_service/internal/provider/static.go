@@ -10,11 +10,12 @@ import (
 
 // StaticProvider provides predefined exchange rates.
 type StaticProvider struct {
-	name    string
-	ttl     time.Duration
-	rates   map[string]float64
-	pairs   [][2]string
-	mu      sync.RWMutex
+	name       string
+	ttl        time.Duration
+	rates      map[string]float64
+	pairs      [][2]string
+	currencies map[string]bool
+	mu         sync.RWMutex
 }
 
 // NewStaticProvider creates a new StaticProvider.
@@ -27,10 +28,33 @@ func NewStaticProvider(name string, ttl time.Duration, rates map[string]float64)
 		}
 	}
 	return &StaticProvider{
-		name:  name,
-		ttl:   ttl,
-		rates: rates,
-		pairs: pairs,
+		name:       name,
+		ttl:        ttl,
+		rates:      rates,
+		pairs:      pairs,
+		currencies: nil, // no currency restriction by default
+	}
+}
+
+// NewStaticProviderWithCurrencies creates a new StaticProvider with currency whitelist.
+func NewStaticProviderWithCurrencies(name string, ttl time.Duration, rates map[string]float64, currencies []string) *StaticProvider {
+	pairs := make([][2]string, 0, len(rates))
+	for key := range rates {
+		parts := strings.Split(key, "_")
+		if len(parts) == 2 {
+			pairs = append(pairs, [2]string{parts[0], parts[1]})
+		}
+	}
+	currencySet := make(map[string]bool)
+	for _, c := range currencies {
+		currencySet[c] = true
+	}
+	return &StaticProvider{
+		name:       name,
+		ttl:        ttl,
+		rates:      rates,
+		pairs:      pairs,
+		currencies: currencySet,
 	}
 }
 
@@ -53,6 +77,23 @@ func NewStaticProviderFromConfig(name string, config map[string]interface{}) (*S
 		}
 	}
 
+	// Handle currencies - can be a list or a map
+	var currencies []string
+	if currList, ok := config["currencies"].([]interface{}); ok {
+		for _, c := range currList {
+			if s, ok := c.(string); ok {
+				currencies = append(currencies, s)
+			}
+		}
+	} else if currMap, ok := config["currencies"].(map[string]interface{}); ok {
+		for c := range currMap {
+			currencies = append(currencies, c)
+		}
+	}
+
+	if len(currencies) > 0 {
+		return NewStaticProviderWithCurrencies(name, ttl, rates, currencies), nil
+	}
 	return NewStaticProvider(name, ttl, rates), nil
 }
 
@@ -67,6 +108,16 @@ func (p *StaticProvider) SupportedPairs() [][2]string {
 func (p *StaticProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+
+	// Check currency whitelist
+	if p.currencies != nil {
+		if !p.currencies[base] {
+			return nil, fmt.Errorf("currency %s not supported by provider %s", base, p.name)
+		}
+		if !p.currencies[quote] {
+			return nil, fmt.Errorf("currency %s not supported by provider %s", quote, p.name)
+		}
+	}
 
 	key := base + "_" + quote
 	value, ok := p.rates[key]

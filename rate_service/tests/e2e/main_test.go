@@ -26,21 +26,17 @@ import (
 
 // Test configuration
 var (
-	defaultHTTPURL  = "http://localhost:8080"
+	defaultHTTPURL  = "http://localhost:8081"
 	defaultGRPCAddr = "localhost:50051"
 )
 
 // GetConfigPath returns the config file path
 func getConfigPath() string {
-	// Try relative path from project root first
-	if _, err := os.Stat("configs/config.yaml"); err == nil {
-		return "configs/config.yaml"
+	// Try test config first (relative to project root)
+	if _, err := os.Stat("tests/e2e/testdata/test_config.yaml"); err == nil {
+		return "tests/e2e/testdata/test_config.yaml"
 	}
-	// Try absolute path
-	if _, err := os.Stat("/Users/kifuko/dev/mbookeeping/rate_service/configs/config.yaml"); err == nil {
-		return "/Users/kifuko/dev/mbookeeping/rate_service/configs/config.yaml"
-	}
-	// Fallback to default
+	// Fallback to default config
 	return "configs/config.yaml"
 }
 
@@ -63,28 +59,37 @@ var (
 
 // TestMain sets up the test environment
 func TestMain(m *testing.M) {
+	// Change to project root directory (rate_service/)
+	// Tests run from tests/e2e/, so go up two levels
+	if err := os.Chdir("../.."); err != nil {
+		fmt.Printf("Failed to change to project root: %v\n", err)
+		os.Exit(1)
+	}
+	cwd, _ := os.Getwd()
+	fmt.Printf("Working directory: %s\n", cwd)
+
 	// Kill any existing servers before tests
 	killExistingServers()
 	time.Sleep(1 * time.Second)
 
 	// Check if our server is actually running and healthy
 	serverHealthy := false
-	if isPortInUse(8080) && isPortInUse(50051) {
+	if isPortInUse(8081) && isPortInUse(50051) {
 		// Verify with health check
 		client := &http.Client{Timeout: 2 * time.Second}
-		resp, err := client.Get("http://localhost:8080/health")
+		resp, err := client.Get("http://localhost:8081/health")
 		if err == nil && resp.StatusCode == 200 {
 			resp.Body.Close()
 			serverHealthy = true
 		}
 	}
 
-	fmt.Printf("Initial port state: 8080=%v, 50051=%v, healthy=%v\n", isPortInUse(8080), isPortInUse(50051), serverHealthy)
+	fmt.Printf("Initial port state: 8081=%v, 50051=%v, healthy=%v\n", isPortInUse(8081), isPortInUse(50051), serverHealthy)
 
 	// Build the server binary first (do this before tests start)
 	fmt.Println("Building server binary...")
 	buildCmd := exec.Command("go", "build", "-o", "/tmp/rate_service_test", "./cmd/server")
-	buildCmd.Dir = "/Users/kifuko/dev/mbookeeping/rate_service"
+	// Tests run from rate_service directory via make test-e2e
 	buildOutput, err := buildCmd.CombinedOutput()
 	if err != nil {
 		fmt.Printf("Warning: failed to build server: %v, output: %s\n", err, string(buildOutput))
@@ -103,13 +108,13 @@ func TestMain(m *testing.M) {
 		waited := 0 * time.Second
 		serverReady := false
 		for waited < maxWait && !serverReady {
-			fmt.Printf("  Loop iteration: waited=%v, ports: 8080=%v, 50051=%v\n", waited, isPortInUse(8080), isPortInUse(50051))
+			fmt.Printf("  Loop iteration: waited=%v, ports: 8081=%v, 50051=%v\n", waited, isPortInUse(8081), isPortInUse(50051))
 
 			// Check if ports are in use
-			if isPortInUse(8080) && isPortInUse(50051) {
+			if isPortInUse(8081) && isPortInUse(50051) {
 				// Verify with health check
 				client := &http.Client{Timeout: 2 * time.Second}
-				resp, err := client.Get("http://localhost:8080/health")
+				resp, err := client.Get("http://localhost:8081/health")
 				if err == nil && resp.StatusCode == 200 {
 					resp.Body.Close()
 					serverReady = true
@@ -154,7 +159,9 @@ func startServerForTest() {
 	// Start the server directly without setsid (setsid not available on all systems)
 	cmd := exec.Command("/tmp/rate_service_test")
 	cmd.Env = append(os.Environ(), "CONFIG_PATH="+getConfigPath())
-	cmd.Dir = "/tmp"
+	// Run from project root so relative config paths work
+	cwd, _ := os.Getwd()
+	cmd.Dir = cwd
 
 	// Redirect output to files so the process doesn't hang on pipe
 	logFile, err := os.OpenFile("/tmp/rate_service.log", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
@@ -277,10 +284,10 @@ func killExistingServers() {
 	// Try to kill by port with multiple attempts
 	for i := 0; i < 3; i++ {
 		exec.Command("lsof", "-ti", ":50051", "|", "xargs", "kill", "-9", "2>/dev/null").Run()
-		exec.Command("lsof", "-ti", ":8080", "|", "xargs", "kill", "-9", "2>/dev/null").Run()
+		exec.Command("lsof", "-ti", ":8081", "|", "xargs", "kill", "-9", "2>/dev/null").Run()
 		time.Sleep(500 * time.Millisecond)
 
-		if !isPortInUse(8080) && !isPortInUse(50051) {
+		if !isPortInUse(8081) && !isPortInUse(50051) {
 			break
 		}
 	}
@@ -292,7 +299,7 @@ func startServer(t *testing.T) {
 	killExistingServers()
 
 	// Check if server is already running by checking ports
-	httpRunning := isPortInUse(8080)
+	httpRunning := isPortInUse(8081)
 	grpcRunning := isPortInUse(50051)
 
 	if httpRunning && grpcRunning {
@@ -301,21 +308,21 @@ func startServer(t *testing.T) {
 	}
 
 	// Verify ports are free
-	if isPortInUse(8080) || isPortInUse(50051) {
+	if isPortInUse(8081) || isPortInUse(50051) {
 		t.Log("Ports still in use after cleanup, waiting longer...")
 		time.Sleep(3 * time.Second)
 
 		// Try killing again
 		killExistingServers()
 
-		if isPortInUse(8080) || isPortInUse(50051) {
+		if isPortInUse(8081) || isPortInUse(50051) {
 			t.Skip("Cannot start server - ports are still in use after cleanup")
 			return
 		}
 	}
 
 	cmd := exec.Command("go", "run", "./cmd/server")
-	cmd.Dir = "/Users/kifuko/dev/mbookeeping/rate_service"
+	// Tests run from rate_service directory
 	cmd.Env = append(os.Environ(), "CONFIG_PATH="+getConfigPath())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -329,7 +336,7 @@ func startServer(t *testing.T) {
 	maxWait := 15 * time.Second
 	waited := 0 * time.Second
 	for waited < maxWait {
-		if isPortInUse(8080) && isPortInUse(50051) {
+		if isPortInUse(8081) && isPortInUse(50051) {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -337,7 +344,7 @@ func startServer(t *testing.T) {
 	}
 
 	// Verify server is running
-	require.True(t, isPortInUse(8080), "HTTP server not started on port 8080")
+	require.True(t, isPortInUse(8081), "HTTP server not started on port 8081")
 	require.True(t, isPortInUse(50051), "gRPC server not started on port 50051")
 
 	t.Logf("Server started with PID %d", serverPID)
@@ -371,10 +378,10 @@ func skipIfServerNotRunning(t *testing.T) {
 	maxRetries := 5
 	for i := 0; i < maxRetries; i++ {
 		// Check port first
-		if isPortInUse(8080) {
+		if isPortInUse(8081) {
 			// Double-check with health endpoint
 			client := &http.Client{Timeout: 2 * time.Second}
-			resp, err := client.Get("http://localhost:8080/health")
+			resp, err := client.Get("http://localhost:8081/health")
 			if err == nil && resp.StatusCode == 200 {
 				resp.Body.Close()
 				return // Server is running, proceed with test

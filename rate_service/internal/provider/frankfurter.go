@@ -14,20 +14,37 @@ import (
 // FrankfurterProvider fetches rates from frankfurter.app API.
 // API docs: https://www.frankfurter.app/docs
 type FrankfurterProvider struct {
-	name      string
-	ttl       time.Duration
-	client    *http.Client
-	rateCache map[string]float64
-	mu        sync.RWMutex
+	name       string
+	ttl        time.Duration
+	client     *http.Client
+	rateCache  map[string]float64
+	currencies map[string]bool
+	mu         sync.RWMutex
 }
 
 // NewFrankfurterProvider creates a new FrankfurterProvider.
 func NewFrankfurterProvider(name string, ttl time.Duration) *FrankfurterProvider {
 	return &FrankfurterProvider{
-		name:      name,
-		ttl:       ttl,
-		client:    &http.Client{Timeout: 30 * time.Second},
-		rateCache: make(map[string]float64),
+		name:       name,
+		ttl:        ttl,
+		client:     &http.Client{Timeout: 30 * time.Second},
+		rateCache:  make(map[string]float64),
+		currencies: nil,
+	}
+}
+
+// NewFrankfurterProviderWithCurrencies creates a FrankfurterProvider with currency whitelist.
+func NewFrankfurterProviderWithCurrencies(name string, ttl time.Duration, currencies []string) *FrankfurterProvider {
+	currencySet := make(map[string]bool)
+	for _, c := range currencies {
+		currencySet[c] = true
+	}
+	return &FrankfurterProvider{
+		name:       name,
+		ttl:        ttl,
+		client:     &http.Client{Timeout: 30 * time.Second},
+		rateCache:  make(map[string]float64),
+		currencies: currencySet,
 	}
 }
 
@@ -36,6 +53,24 @@ func NewFrankfurterProviderFromConfig(name string, config map[string]interface{}
 	ttl := 60 * time.Second
 	if t, ok := config["ttl"].(int); ok {
 		ttl = time.Duration(t) * time.Second
+	}
+
+	// Handle currencies
+	var currencies []string
+	if currList, ok := config["currencies"].([]interface{}); ok {
+		for _, c := range currList {
+			if s, ok := c.(string); ok {
+				currencies = append(currencies, s)
+			}
+		}
+	} else if currMap, ok := config["currencies"].(map[string]interface{}); ok {
+		for c := range currMap {
+			currencies = append(currencies, c)
+		}
+	}
+
+	if len(currencies) > 0 {
+		return NewFrankfurterProviderWithCurrencies(name, ttl, currencies), nil
 	}
 	return NewFrankfurterProvider(name, ttl), nil
 }
@@ -57,8 +92,20 @@ func (p *FrankfurterProvider) SupportedPairs() [][2]string {
 
 // GetRate fetches the exchange rate from frankfurter.app.
 func (p *FrankfurterProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
-	// Check cache first
+	// Check currency whitelist
 	p.mu.RLock()
+	if p.currencies != nil {
+		if !p.currencies[base] {
+			p.mu.RUnlock()
+			return nil, fmt.Errorf("currency %s not supported by provider %s", base, p.name)
+		}
+		if !p.currencies[quote] {
+			p.mu.RUnlock()
+			return nil, fmt.Errorf("currency %s not supported by provider %s", quote, p.name)
+		}
+	}
+
+	// Check cache first
 	if rate, ok := p.rateCache[base+"_"+quote]; ok {
 		p.mu.RUnlock()
 		return &Rate{

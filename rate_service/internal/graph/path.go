@@ -91,6 +91,14 @@ func (g *RateGraph) Nodes() []string {
 	return nodes
 }
 
+// HasCurrency checks if a currency exists in the graph.
+func (g *RateGraph) HasCurrency(currency string) bool {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	_, exists := g.edges[currency]
+	return exists
+}
+
 // EdgesFrom returns all edges from a node.
 func (g *RateGraph) EdgesFrom(node string) []*Edge {
 	g.mu.RLock()

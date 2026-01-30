@@ -9,7 +9,7 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$SCRIPT_DIR"
 CONFIG_PATH="$PROJECT_ROOT/configs/config.yaml"
-HTTP_PORT=8080
+HTTP_PORT=8081
 GRPC_PORT=50051
 REDIS_HOST="localhost"
 REDIS_PORT=6379

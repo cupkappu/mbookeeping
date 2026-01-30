@@ -228,7 +228,7 @@ func TestRESTServerStart(t *testing.T) {
 		defer stopServer(t)
 
 		// Verify HTTP port is listening
-		assert.True(t, isPortInUse(8080), "HTTP server should be listening on port 8080")
+		assert.True(t, isPortInUse(8081), "HTTP server should be listening on port 8081")
 
 		// Verify gRPC port is listening
 		assert.True(t, isPortInUse(50051), "gRPC server should be listening on port 50051")

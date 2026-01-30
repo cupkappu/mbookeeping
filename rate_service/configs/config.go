@@ -30,9 +30,10 @@ type GRPCConfig struct {
 }
 
 type ProviderConfig struct {
-	Name   string                 `yaml:"name"`
-	Type   string                 `yaml:"type"`
-	Config map[string]interface{} `yaml:"config"`
+	Name       string                 `yaml:"name"`
+	Type       string                 `yaml:"type"`
+	Config     map[string]interface{} `yaml:"config"`
+	Currencies []string               `yaml:"currencies"`
 }
 
 // Load reads and parses the configuration from a YAML file.

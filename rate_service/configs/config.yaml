@@ -15,25 +15,34 @@ grpc:
 providers:
   - name: "static"
     type: "static"
+    currencies:
+      - BTC
+      - ETH
+      - SOL
+      - USDT
+      - USD
     config:
       pairs:
         - ["BTC", "USDT"]
+        - ["BTC", "USD"]
         - ["ETH", "USDT"]
         - ["SOL", "USDT"]
         - ["BTC", "ETH"]
       rates:
         BTC_USDT: 45000.0
+        BTC_USD: 45000.0
         ETH_USDT: 2500.0
         SOL_USDT: 100.0
         BTC_ETH: 18.0
 
   - name: "frankfurter"
     type: "frankfurter"
-    config:
-      ttl: 60
-
-  - name: "cryptocompare"
-    type: "cryptocompare"
+    currencies:
+      - EUR
+      - USD
+      - GBP
+      - JPY
+      - CNY
     config:
       ttl: 60
 
