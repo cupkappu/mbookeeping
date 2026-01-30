@@ -20,10 +20,10 @@ type Handler struct {
 }
 
 // NewHandler creates a new GraphQL handler
-func NewHandler(accountRepo repository.AccountRepositoryInterface, entryRepo repository.JournalEntryRepositoryInterface) *Handler {
+func NewHandler(accountRepo repository.AccountRepositoryInterface, entryRepo repository.JournalEntryRepositoryInterface, rateClient *service.RateClient) *Handler {
 	accountSvc := service.NewAccountService(accountRepo)
 	entrySvc := service.NewJournalEntryService(entryRepo, accountRepo)
-	resolver := NewResolver(accountSvc, entrySvc)
+	resolver := NewResolver(accountSvc, entrySvc, rateClient)
 	return &Handler{resolver: resolver}
 }
 
@@ -95,8 +95,13 @@ func (h *Handler) parseAndExecute(ctx context.Context, query string, vars map[st
 	// Very basic query parsing for demonstration
 	// In production, use graphql-go/graphql or gqlgen's execution engine
 
+	// Check for accountSummary query FIRST (more specific than accounts)
+	if contains(query, "accountSummary") {
+		return h.executeAccountSummaryQuery(ctx, vars)
+	}
+
 	// Check for accounts query
-	if contains(query, "accounts") {
+	if contains(query, "accounts(") || contains(query, "accounts {") {
 		return h.executeAccountsQuery(ctx, vars)
 	}
 
@@ -158,6 +163,7 @@ func containsSubstring(s, substr string) bool {
 
 func (h *Handler) executeAccountsQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
 	var filter repository.AccountFilter
+	var targetCurrency *string
 
 	if v, ok := vars["type"]; ok && v != nil {
 		filter.Type = v.(string)
@@ -168,8 +174,14 @@ func (h *Handler) executeAccountsQuery(ctx context.Context, vars map[string]inte
 	if v, ok := vars["status"]; ok && v != nil {
 		filter.Status = v.(string)
 	}
+	if v, ok := vars["targetCurrency"]; ok && v != nil {
+		if str, ok := v.(string); ok && str != "" {
+			targetCurrency = &str
+		}
+	}
 
-	accounts, err := h.resolver.accountSvc.List(ctx, filter)
+	tenantID := GetTenantID(ctx)
+	accounts, err := h.resolver.accountSvc.List(ctx, tenantID, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +189,7 @@ func (h *Handler) executeAccountsQuery(ctx context.Context, vars map[string]inte
 	// Convert to map format
 	result := make([]interface{}, len(accounts))
 	for i, acc := range accounts {
-		result[i] = accountToMap(acc)
+		result[i] = h.accountToMap(acc, targetCurrency)
 	}
 	return map[string]interface{}{"accounts": result}, nil
 }
@@ -188,12 +200,37 @@ func (h *Handler) executeAccountQuery(ctx context.Context, vars map[string]inter
 		return nil, fmt.Errorf("id is required")
 	}
 
-	account, err := h.resolver.accountSvc.GetByID(ctx, id)
+	var targetCurrency *string
+	if v, ok := vars["targetCurrency"]; ok && v != nil {
+		if str, ok := v.(string); ok && str != "" {
+			targetCurrency = &str
+		}
+	}
+
+	tenantID := GetTenantID(ctx)
+	account, err := h.resolver.accountSvc.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 
-	return map[string]interface{}{"account": accountToMap(account)}, nil
+	return map[string]interface{}{"account": h.accountToMap(account, targetCurrency)}, nil
+}
+
+func (h *Handler) executeAccountSummaryQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
+	var targetCurrency *string
+	if v, ok := vars["targetCurrency"]; ok && v != nil {
+		if str, ok := v.(string); ok && str != "" {
+			targetCurrency = &str
+		}
+	}
+
+	tenantID := GetTenantID(ctx)
+	summary, err := h.resolver.accountSvc.GetSummary(ctx, tenantID, targetCurrency)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"accountSummary": h.accountSummaryToMap(summary, targetCurrency)}, nil
 }
 
 func (h *Handler) executeJournalEntriesQuery(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
@@ -213,7 +250,8 @@ func (h *Handler) executeJournalEntriesQuery(ctx context.Context, vars map[strin
 		filter.AccountID = v.(string)
 	}
 
-	entries, err := h.resolver.journalSvc.List(ctx, filter)
+	tenantID := GetTenantID(ctx)
+	entries, err := h.resolver.journalSvc.List(ctx, tenantID, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +269,8 @@ func (h *Handler) executeJournalEntryQuery(ctx context.Context, vars map[string]
 		return nil, fmt.Errorf("id is required")
 	}
 
-	entry, err := h.resolver.journalSvc.GetByID(ctx, id)
+	tenantID := GetTenantID(ctx)
+	entry, err := h.resolver.journalSvc.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +319,7 @@ func (h *Handler) executeCreateAccountMutation(ctx context.Context, vars map[str
 		return nil, err
 	}
 
-	return map[string]interface{}{"createAccount": accountToMap(account)}, nil
+	return map[string]interface{}{"createAccount": h.accountToMap(account, nil)}, nil
 }
 
 func (h *Handler) executeUpdateAccountMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
@@ -309,7 +348,7 @@ func (h *Handler) executeUpdateAccountMutation(ctx context.Context, vars map[str
 		return nil, err
 	}
 
-	return map[string]interface{}{"updateAccount": accountToMap(account)}, nil
+	return map[string]interface{}{"updateAccount": h.accountToMap(account, nil)}, nil
 }
 
 func (h *Handler) executeCreateJournalEntryMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
@@ -374,11 +413,12 @@ func (h *Handler) executePostJournalEntryMutation(ctx context.Context, vars map[
 	return map[string]interface{}{"postJournalEntry": journalEntryToMap(entry)}, nil
 }
 
-func accountToMap(a *models.Account) map[string]interface{} {
+func (h *Handler) accountToMap(a *models.Account, targetCurrency *string) map[string]interface{} {
 	if a == nil {
 		return nil
 	}
-	return map[string]interface{}{
+
+	result := map[string]interface{}{
 		"id":        a.ID,
 		"tenantId":  a.TenantID,
 		"code":      a.Code,
@@ -390,6 +430,60 @@ func accountToMap(a *models.Account) map[string]interface{} {
 		"createdAt": a.CreatedAt.Format(time.RFC3339),
 		"updatedAt": a.UpdatedAt.Format(time.RFC3339),
 	}
+
+	// Add converted fields if targetCurrency is provided
+	if targetCurrency != nil && *targetCurrency != "" {
+		convertedBalance, _ := h.resolver.ConvertedBalance(context.Background(), a, *targetCurrency)
+		if convertedBalance != nil {
+			result["convertedBalance"] = convertedBalance.String()
+		} else {
+			result["convertedBalance"] = nil
+		}
+
+		exchangeRate, _ := h.resolver.ExchangeRate(context.Background(), a, *targetCurrency)
+		if exchangeRate != nil {
+			result["exchangeRate"] = exchangeRate.String()
+		} else {
+			result["exchangeRate"] = nil
+		}
+	} else {
+		result["convertedBalance"] = nil
+		result["exchangeRate"] = nil
+	}
+
+	return result
+}
+
+func (h *Handler) accountSummaryToMap(summary *service.AccountSummary, targetCurrency *string) map[string]interface{} {
+	if summary == nil {
+		return nil
+	}
+
+	result := map[string]interface{}{
+		"totalAssets":      summary.TotalAssets.String(),
+		"totalLiabilities": summary.TotalLiabilities.String(),
+		"totalEquity":      summary.TotalEquity.String(),
+		"currency":         summary.Currency,
+	}
+
+	// Add convertedSummary if targetCurrency is provided
+	if targetCurrency != nil && *targetCurrency != "" {
+		converted, _ := h.resolver.ConvertedSummary(context.Background(), summary, *targetCurrency)
+		if converted != nil {
+			result["convertedSummary"] = map[string]interface{}{
+				"totalAssets":      converted.TotalAssets.String(),
+				"totalLiabilities": converted.TotalLiabilities.String(),
+				"totalEquity":      converted.TotalEquity.String(),
+				"currency":         converted.Currency,
+			}
+		} else {
+			result["convertedSummary"] = nil
+		}
+	} else {
+		result["convertedSummary"] = nil
+	}
+
+	return result
 }
 
 func journalEntryToMap(e *models.JournalEntry) map[string]interface{} {

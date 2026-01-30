@@ -45,6 +45,14 @@ type TrialBalanceItem struct {
 }
 
 func (s *JournalEntryService) Create(ctx context.Context, tenantID string, input CreateJournalEntryInput) (*models.JournalEntry, error) {
+	// Set tenant ID on repositories
+	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+	if taRepo, ok := s.accountRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+
 	// 1. 验证输入
 	if err := s.validateCreateInput(input); err != nil {
 		return nil, err
@@ -113,15 +121,31 @@ func (s *JournalEntryService) Create(ctx context.Context, tenantID string, input
 	return entry, nil
 }
 
-func (s *JournalEntryService) GetByID(ctx context.Context, id string) (*models.JournalEntry, error) {
+func (s *JournalEntryService) GetByID(ctx context.Context, tenantID string, id string) (*models.JournalEntry, error) {
+	// Set tenant ID on repository
+	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
 	return s.entryRepo.GetByID(ctx, id)
 }
 
-func (s *JournalEntryService) List(ctx context.Context, filter repository.JournalEntryFilter) ([]*models.JournalEntry, error) {
+func (s *JournalEntryService) List(ctx context.Context, tenantID string, filter repository.JournalEntryFilter) ([]*models.JournalEntry, error) {
+	// Set tenant ID on repository
+	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
 	return s.entryRepo.List(ctx, filter)
 }
 
 func (s *JournalEntryService) Post(ctx context.Context, tenantID string, id string) (*models.JournalEntry, error) {
+	// Set tenant ID on repositories
+	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+	if taRepo, ok := s.accountRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+
 	// Use FinalizeEntry to get the latest version after any updates
 	entry, err := s.entryRepo.GetByID(ctx, id)
 	if err != nil {
@@ -190,6 +214,14 @@ func (s *JournalEntryService) updateAccountBalances(ctx context.Context, entry *
 }
 
 func (s *JournalEntryService) GetTrialBalance(ctx context.Context, tenantID string, date time.Time) ([]*TrialBalanceItem, error) {
+	// Set tenant ID on repositories
+	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+	if taRepo, ok := s.accountRepo.(repository.TenantAwareRepository); ok {
+		taRepo.SetTenantID(tenantID)
+	}
+
 	// Get all accounts for the tenant
 	accounts, err := s.accountRepo.List(ctx, repository.AccountFilter{})
 	if err != nil {

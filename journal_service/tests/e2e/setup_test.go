@@ -13,7 +13,7 @@ import (
 
 const (
 	testJWTSecret = "test-jwt-secret-key"
-	testBaseURL   = "http://localhost:8081"
+	testBaseURL   = "http://localhost:8080"
 )
 
 // TestMain handles test setup and teardown

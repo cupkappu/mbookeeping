@@ -504,6 +504,56 @@ type TrialBalanceItem struct {
 	NetBalance  string
 }
 
+// AccountSummary represents an account summary
+type AccountSummary struct {
+	TotalAssets      string
+	TotalLiabilities string
+	TotalEquity      string
+	Currency         string
+	ConvertedSummary *ConvertedSummary
+}
+
+// ConvertedSummary represents a converted account summary
+type ConvertedSummary struct {
+	TotalAssets      string
+	TotalLiabilities string
+	TotalEquity      string
+	Currency         string
+}
+
+// GetAccountSummary retrieves the account summary
+func (c *E2EClient) GetAccountSummary(ctx context.Context, targetCurrency string) (*AccountSummary, error) {
+	query := `
+		query GetAccountSummary($targetCurrency: String) {
+			accountSummary(targetCurrency: $targetCurrency) {
+				totalAssets
+				totalLiabilities
+				totalEquity
+				currency
+				convertedSummary(targetCurrency: $targetCurrency) {
+					totalAssets
+					totalLiabilities
+					totalEquity
+					currency
+				}
+			}
+		}
+	`
+
+	variables := map[string]interface{}{
+		"targetCurrency": targetCurrency,
+	}
+
+	resp := c.GraphQL(ctx, query, variables)
+	if resp.HasError() {
+		return nil, fmt.Errorf("getAccountSummary error: %s", resp.ErrorMessage())
+	}
+
+	data := resp.Data.(map[string]interface{})
+	summaryData := data["accountSummary"].(map[string]interface{})
+	return parseAccountSummary(summaryData), nil
+}
+
 func parseAccount(data map[string]interface{}) *Account {
 	if data == nil {
 		return nil
@@ -562,6 +612,29 @@ func parseTrialBalanceItem(data map[string]interface{}) *TrialBalanceItem {
 		CrBalance:   getString(data, "crBalance"),
 		NetBalance:  getString(data, "netBalance"),
 	}
+}
+
+func parseAccountSummary(data map[string]interface{}) *AccountSummary {
+	if data == nil {
+		return nil
+	}
+	summary := &AccountSummary{
+		TotalAssets:      getString(data, "totalAssets"),
+		TotalLiabilities: getString(data, "totalLiabilities"),
+		TotalEquity:      getString(data, "totalEquity"),
+		Currency:         getString(data, "currency"),
+	}
+
+	if convData, ok := data["convertedSummary"].(map[string]interface{}); ok && convData != nil {
+		summary.ConvertedSummary = &ConvertedSummary{
+			TotalAssets:      getString(convData, "totalAssets"),
+			TotalLiabilities: getString(convData, "totalLiabilities"),
+			TotalEquity:      getString(convData, "totalEquity"),
+			Currency:         getString(convData, "currency"),
+		}
+	}
+
+	return summary
 }
 
 func getString(data map[string]interface{}, key string) string {

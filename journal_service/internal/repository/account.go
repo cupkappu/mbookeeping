@@ -18,6 +18,11 @@ func NewAccountRepository(repo *ClickHouseRepo) *AccountRepository {
 	return &AccountRepository{repo: repo}
 }
 
+// SetTenantID is a no-op for AccountRepository since it uses the ClickHouseRepo's tenant ID
+func (r *AccountRepository) SetTenantID(tenantID string) {
+	// Tenant ID is managed by ClickHouseRepo
+}
+
 func (r *AccountRepository) tableName() string {
 	return fmt.Sprintf("tenants_%s.accounts", r.repo.TenantID())
 }

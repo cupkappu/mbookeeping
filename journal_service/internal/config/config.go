@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -54,5 +55,55 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
+	// Apply environment variable overrides
+	cfg.applyEnvOverrides()
+
 	return &cfg, nil
+}
+
+// applyEnvOverrides overrides config values from environment variables
+func (c *Config) applyEnvOverrides() {
+	// App config
+	if v := os.Getenv("APP_HOST"); v != "" {
+		c.App.Host = v
+	}
+	if v := os.Getenv("APP_PORT"); v != "" {
+		fmt.Sscanf(v, "%d", &c.App.Port)
+	}
+	if v := os.Getenv("APP_ENV"); v != "" {
+		c.App.Env = v
+	}
+
+	// ClickHouse config
+	if v := os.Getenv("CLICKHOUSE_HOST"); v != "" {
+		c.ClickHouse.Host = v
+	}
+	if v := os.Getenv("CLICKHOUSE_PORT"); v != "" {
+		fmt.Sscanf(v, "%d", &c.ClickHouse.Port)
+	}
+	if v := os.Getenv("CLICKHOUSE_DATABASE"); v != "" {
+		c.ClickHouse.Database = v
+	}
+	if v := os.Getenv("CLICKHOUSE_USERNAME"); v != "" {
+		c.ClickHouse.Username = v
+	}
+	if v := os.Getenv("CLICKHOUSE_PASSWORD"); v != "" {
+		c.ClickHouse.Password = v
+	}
+
+	// Auth config
+	if v := os.Getenv("JWT_SECRET"); v != "" {
+		c.Auth.JWTSecret = v
+	}
+	if v := os.Getenv("API_KEY_HEADER"); v != "" {
+		c.Auth.APIKeyHeader = v
+	}
+
+	// Rate service config
+	if v := os.Getenv("RATE_SERVICE_GRPC_ENDPOINT"); v != "" {
+		c.RateService.GRPCEndpoint = v
+	}
+	if v := os.Getenv("RATE_SERVICE_HTTP_ENDPOINT"); v != "" {
+		c.RateService.HTTPEndpoint = v
+	}
 }

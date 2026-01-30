@@ -6,11 +6,13 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql/playground"
 	"github.com/mbookeeping/journal_service/internal/config"
 	"github.com/mbookeeping/journal_service/internal/graphql"
 	"github.com/mbookeeping/journal_service/internal/repository"
+	"github.com/mbookeeping/journal_service/internal/service"
 )
 
 func main() {
@@ -38,8 +40,32 @@ func main() {
 	accountRepo := repository.NewTenantAwareAccountRepository(db)
 	entryRepo := repository.NewTenantAwareJournalEntryRepository(db)
 
+	// Initialize rate service client (optional, may fail if rate_service is not available)
+	var rateClient *service.RateClient
+	if cfg.RateService.GRPCEndpoint != "" {
+		timeout := cfg.RateService.Timeout
+		if timeout == 0 {
+			timeout = 5 * time.Second
+		}
+		retryCount := cfg.RateService.RetryCount
+		if retryCount == 0 {
+			retryCount = 3
+		}
+
+		rateClient, err = service.NewRateClient(cfg.RateService.GRPCEndpoint, timeout, retryCount)
+		if err != nil {
+			log.Printf("Warning: Failed to connect to rate service: %v", err)
+			log.Printf("Continuing without rate service - currency conversion will not be available")
+			rateClient = nil
+		} else {
+			log.Printf("Connected to rate service at %s", cfg.RateService.GRPCEndpoint)
+		}
+	} else {
+		log.Printf("Rate service endpoint not configured - currency conversion will not be available")
+	}
+
 	// Initialize GraphQL handler
-	gqlHandler := graphql.NewHandler(accountRepo, entryRepo)
+	gqlHandler := graphql.NewHandler(accountRepo, entryRepo, rateClient)
 
 	// Create a context-aware handler that sets tenant ID
 	handlerWithAuth := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,9 +104,20 @@ func main() {
 func extractTenantID(r *http.Request, jwtSecret, apiKeyHeader string) string {
 	// Check Authorization header for JWT
 	authHeader := r.Header.Get("Authorization")
+	authPreview := authHeader
+	if len(authHeader) > 50 {
+		authPreview = authHeader[:50]
+	}
+	log.Printf("Auth header: %s", authPreview)
 	if len(authHeader) > 7 && authHeader[:7] == "Bearer " {
 		token := authHeader[7:]
+		tokenPreview := token
+		if len(token) > 50 {
+			tokenPreview = token[:50]
+		}
+		log.Printf("Extracted token: %s...", tokenPreview)
 		tenantID, err := graphql.ParseJWT(token, jwtSecret)
+		log.Printf("JWT parse result: tenantID=%s, err=%v", tenantID, err)
 		if err == nil && tenantID != "" {
 			return tenantID
 		}
@@ -88,8 +125,10 @@ func extractTenantID(r *http.Request, jwtSecret, apiKeyHeader string) string {
 
 	// Check API Key header
 	apiKey := r.Header.Get(apiKeyHeader)
+	log.Printf("API Key header: %s", apiKey)
 	if apiKey != "" {
 		tenantID, err := graphql.LookupTenantByAPIKey(apiKey)
+		log.Printf("API Key lookup: tenantID=%s, err=%v", tenantID, err)
 		if err == nil && tenantID != "" {
 			return tenantID
 		}

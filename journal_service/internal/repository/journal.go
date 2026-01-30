@@ -17,6 +17,11 @@ func NewJournalEntryRepository(repo *ClickHouseRepo) *JournalEntryRepository {
 	return &JournalEntryRepository{repo: repo}
 }
 
+// SetTenantID is a no-op for JournalEntryRepository since it uses the ClickHouseRepo's tenant ID
+func (r *JournalEntryRepository) SetTenantID(tenantID string) {
+	// Tenant ID is managed by ClickHouseRepo
+}
+
 func (r *JournalEntryRepository) entriesTable() string {
 	return fmt.Sprintf("tenants_%s.journal_entries", r.repo.TenantID())
 }

@@ -22,9 +22,6 @@ func NewClickHouseRepo(cfg *config.ClickHouseConfig, tenantID string) (*ClickHou
 			Password: cfg.Password,
 		},
 		DialTimeout: cfg.DialTimeout,
-		Settings: clickhouse.Settings{
-			"max_open_conns": cfg.MaxOpenConns,
-		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to clickhouse: %w", err)
