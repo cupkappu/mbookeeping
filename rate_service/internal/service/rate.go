@@ -54,9 +54,13 @@ func (s *RateService) RegisterProvider(p provider.Provider) {
 
 	// Add provider's rates to the graph
 	for _, pair := range p.SupportedPairs() {
+		s.logger.Info("Registering pair", zap.String("provider", p.Name()), zap.String("pair", pair[0]+"/"+pair[1]))
 		rate, err := p.GetRate(context.Background(), pair[0], pair[1])
 		if err == nil {
+			s.logger.Info("Adding edge to graph", zap.String("from", pair[0]), zap.String("to", pair[1]), zap.Float64("rate", rate.Value))
 			s.graph.AddBidirectionalEdge(pair[0], pair[1], rate.Value, p.Name())
+		} else {
+			s.logger.Warn("Failed to get rate for pair", zap.String("pair", pair[0]+"/"+pair[1]), zap.Error(err))
 		}
 	}
 }
