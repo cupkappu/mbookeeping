@@ -10,10 +10,12 @@ services:
       - "8123:8123"
     environment:
       CLICKHOUSE_DB: journal_service
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: "test"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     healthcheck:
-      test: ["CMD", "clickhouse-client", "-h", "localhost", "-u", "default", "-q", "SELECT 1"]
+      test: ["CMD", "clickhouse-client", "-h", "localhost", "-u", "default", "--password=test", "-q", "SELECT 1"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -1,15 +1,15 @@
 app:
   host: "0.0.0.0"
-  port: 8081
-  env: "test"
+  port: 8080
+  env: "development"
 
 clickhouse:
   host: "localhost"
   port: 9000
-  database: "journal_service_test"
+  database: "journal_service"
   username: "default"
-  password: "default"
-  dial_timeout: 5s
+  password: "test"
+  dial_timeout: 10s
 
 auth:
   jwt_secret: "test-jwt-secret-key"

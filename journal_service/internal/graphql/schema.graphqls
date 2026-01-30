@@ -132,6 +132,18 @@ type Account {
 
   "Timestamp when the account was last updated"
   updatedAt: Time!
+
+  """
+  Converted balance in the target currency
+  Returns null if targetCurrency is not provided or if rate lookup fails
+  """
+  convertedBalance(targetCurrency: String!): Decimal
+
+  """
+  Exchange rate from account currency to target currency
+  Returns 1.0 if targetCurrency equals account currency
+  """
+  exchangeRate(targetCurrency: String!): Decimal
 }
 
 """
@@ -226,6 +238,46 @@ type TrialBalanceItem {
 }
 
 """
+Account summary showing total assets, liabilities, and equity
+"""
+type AccountSummary {
+  "Total assets (sum of ASSET type accounts)"
+  totalAssets: Decimal!
+
+  "Total liabilities (sum of LIABILITY type accounts)"
+  totalLiabilities: Decimal!
+
+  "Total equity (sum of EQUITY type accounts, calculated as assets - liabilities)"
+  totalEquity: Decimal!
+
+  "Currency of the summary values"
+  currency: String!
+
+  """
+  Optional converted summary in target currency
+  Only present if targetCurrency is specified
+  """
+  convertedSummary(targetCurrency: String!): ConvertedSummary
+}
+
+"""
+Converted account summary in a target currency
+"""
+type ConvertedSummary {
+  "Total assets converted to target currency"
+  totalAssets: Decimal!
+
+  "Total liabilities converted to target currency"
+  totalLiabilities: Decimal!
+
+  "Total equity converted to target currency"
+  totalEquity: Decimal!
+
+  "Target currency code"
+  currency: String!
+}
+
+"""
 Input type for creating a new account
 """
 input CreateAccountInput {
@@ -302,6 +354,9 @@ type Query {
 
     "Filter by status: ACTIVE/INACTIVE/CLOSED (default: ACTIVE)"
     status: AccountStatus
+
+    "Optional: convert all balances to target currency"
+    targetCurrency: String
   ): [Account!]!
 
   """
@@ -311,7 +366,19 @@ type Query {
   account(
     "Account ID (UUID)"
     id: ID!
+
+    "Optional: convert balance to target currency"
+    targetCurrency: String
   ): Account
+
+  """
+  Get account summary with optional currency conversion
+  Shows total assets, liabilities, and equity for the tenant
+  """
+  accountSummary(
+    "Optional: convert all amounts to target currency"
+    targetCurrency: String
+  ): AccountSummary!
 
   """
   List journal entries with optional date range and account filters

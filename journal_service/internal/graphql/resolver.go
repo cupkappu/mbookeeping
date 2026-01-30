@@ -13,12 +13,14 @@ import (
 type Resolver struct {
 	accountSvc *service.AccountService
 	journalSvc *service.JournalEntryService
+	rateClient *service.RateClient
 }
 
-func NewResolver(accountSvc *service.AccountService, journalSvc *service.JournalEntryService) *Resolver {
+func NewResolver(accountSvc *service.AccountService, journalSvc *service.JournalEntryService, rateClient *service.RateClient) *Resolver {
 	return &Resolver{
 		accountSvc: accountSvc,
 		journalSvc: journalSvc,
+		rateClient: rateClient,
 	}
 }
 
@@ -38,7 +40,8 @@ func (r *Resolver) Mutation() MutationResolver {
 	return MutationResolver{r}
 }
 
-func (r *QueryResolver) Accounts(ctx context.Context, typ *models.AccountType, currency *string, status *models.AccountStatus) ([]*models.Account, error) {
+func (r *QueryResolver) Accounts(ctx context.Context, typ *models.AccountType, currency *string, status *models.AccountStatus, targetCurrency *string) ([]*models.Account, error) {
+	tenantID := GetTenantID(ctx)
 	filter := repository.AccountFilter{}
 	if typ != nil {
 		filter.Type = string(*typ)
@@ -49,10 +52,92 @@ func (r *QueryResolver) Accounts(ctx context.Context, typ *models.AccountType, c
 	if status != nil {
 		filter.Status = string(*status)
 	}
-	return r.accountSvc.List(ctx, filter)
+	return r.accountSvc.List(ctx, tenantID, filter)
+}
+
+func (r *QueryResolver) Account(ctx context.Context, id string, targetCurrency *string) (*models.Account, error) {
+	tenantID := GetTenantID(ctx)
+	return r.accountSvc.GetByID(ctx, tenantID, id)
+}
+
+func (r *QueryResolver) AccountSummary(ctx context.Context, targetCurrency *string) (*service.AccountSummary, error) {
+	tenantID := GetTenantID(ctx)
+	return r.accountSvc.GetSummary(ctx, tenantID, targetCurrency)
+}
+
+// ConvertedBalance calculates the converted balance for an account
+func (r *Resolver) ConvertedBalance(ctx context.Context, acc *models.Account, targetCurrency string) (*decimal.Decimal, error) {
+	if targetCurrency == "" || r.rateClient == nil {
+		return nil, nil
+	}
+
+	// Same currency, return original balance
+	if acc.Currency == targetCurrency {
+		return &acc.Balance, nil
+	}
+
+	rate, err := r.rateClient.GetRate(ctx, acc.Currency, targetCurrency)
+	if err != nil {
+		return nil, nil // Return nil on rate lookup failure
+	}
+
+	converted := acc.Balance.Mul(decimal.NewFromFloat(rate.Value))
+	return &converted, nil
+}
+
+// ExchangeRate gets the exchange rate from account currency to target currency
+func (r *Resolver) ExchangeRate(ctx context.Context, acc *models.Account, targetCurrency string) (*decimal.Decimal, error) {
+	if targetCurrency == "" || r.rateClient == nil {
+		return nil, nil
+	}
+
+	// Same currency, rate is 1.0
+	if acc.Currency == targetCurrency {
+		one := decimal.NewFromInt(1)
+		return &one, nil
+	}
+
+	rate, err := r.rateClient.GetRate(ctx, acc.Currency, targetCurrency)
+	if err != nil {
+		return nil, nil // Return nil on rate lookup failure
+	}
+
+	rateValue := decimal.NewFromFloat(rate.Value)
+	return &rateValue, nil
+}
+
+// ConvertedSummary calculates the converted account summary
+func (r *Resolver) ConvertedSummary(ctx context.Context, summary *service.AccountSummary, targetCurrency string) (*service.ConvertedSummary, error) {
+	if targetCurrency == "" || r.rateClient == nil {
+		return nil, nil
+	}
+
+	// Same currency as summary, return identity
+	if summary.Currency == targetCurrency {
+		return &service.ConvertedSummary{
+			TotalAssets:      summary.TotalAssets,
+			TotalLiabilities: summary.TotalLiabilities,
+			TotalEquity:      summary.TotalEquity,
+			Currency:         summary.Currency,
+		}, nil
+	}
+
+	rate, err := r.rateClient.GetRate(ctx, summary.Currency, targetCurrency)
+	if err != nil {
+		return nil, nil
+	}
+
+	rateValue := decimal.NewFromFloat(rate.Value)
+	return &service.ConvertedSummary{
+		TotalAssets:      summary.TotalAssets.Mul(rateValue),
+		TotalLiabilities: summary.TotalLiabilities.Mul(rateValue),
+		TotalEquity:      summary.TotalEquity.Mul(rateValue),
+		Currency:         targetCurrency,
+	}, nil
 }
 
 func (r *QueryResolver) JournalEntries(ctx context.Context, from *time.Time, to *time.Time, accountID *string) ([]*models.JournalEntry, error) {
+	tenantID := GetTenantID(ctx)
 	filter := repository.JournalEntryFilter{}
 	if from != nil {
 		filter.From = *from
@@ -63,7 +148,7 @@ func (r *QueryResolver) JournalEntries(ctx context.Context, from *time.Time, to 
 	if accountID != nil {
 		filter.AccountID = *accountID
 	}
-	return r.journalSvc.List(ctx, filter)
+	return r.journalSvc.List(ctx, tenantID, filter)
 }
 
 func (r *MutationResolver) CreateAccount(ctx context.Context, input service.CreateAccountInput) (*models.Account, error) {
@@ -77,11 +162,8 @@ func (r *MutationResolver) CreateJournalEntry(ctx context.Context, input service
 }
 
 func (r *QueryResolver) JournalEntry(ctx context.Context, id string) (*models.JournalEntry, error) {
-	return r.journalSvc.GetByID(ctx, id)
-}
-
-func (r *QueryResolver) Account(ctx context.Context, id string) (*models.Account, error) {
-	return r.accountSvc.GetByID(ctx, id)
+	tenantID := GetTenantID(ctx)
+	return r.journalSvc.GetByID(ctx, tenantID, id)
 }
 
 func (r *QueryResolver) TrialBalance(ctx context.Context, date time.Time) ([]*service.TrialBalanceItem, error) {

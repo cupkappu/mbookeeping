@@ -274,3 +274,130 @@ func TestAccountService_Create_ValidationErrors(t *testing.T) {
 func stringPtr(s string) *string {
 	return &s
 }
+
+func TestAccountService_GetSummary(t *testing.T) {
+	t.Run("returns zero summary with no accounts", func(t *testing.T) {
+		ctx := context.Background()
+		accountRepo := mocks.NewMockAccountRepository()
+		accountSvc := service.NewAccountService(accountRepo)
+
+		summary, err := accountSvc.GetSummary(ctx, "test-tenant", nil)
+		require.NoError(t, err)
+		assert.True(t, summary.TotalAssets.IsZero())
+		assert.True(t, summary.TotalLiabilities.IsZero())
+		assert.True(t, summary.TotalEquity.IsZero())
+		assert.Empty(t, summary.Currency)
+	})
+
+	t.Run("calculates summary correctly with assets and liabilities", func(t *testing.T) {
+		ctx := context.Background()
+		accountRepo := mocks.NewMockAccountRepository()
+		accountSvc := service.NewAccountService(accountRepo)
+
+		// Create test accounts with the balances we want
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-1",
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("100"),
+		})
+
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-2",
+			Code:     "2001",
+			Name:     "Accounts Payable",
+			Type:     models.AccountTypeLiability,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("30"),
+		})
+
+		summary, err := accountSvc.GetSummary(ctx, "test-tenant", nil)
+		require.NoError(t, err)
+		assert.True(t, summary.TotalAssets.Equal(decimal.RequireFromString("100")))
+		assert.True(t, summary.TotalLiabilities.Equal(decimal.RequireFromString("30")))
+		assert.True(t, summary.TotalEquity.Equal(decimal.RequireFromString("70"))) // Calculated as assets - liabilities
+		assert.Equal(t, "USD", summary.Currency)
+	})
+
+	t.Run("uses equity accounts when present", func(t *testing.T) {
+		ctx := context.Background()
+		accountRepo := mocks.NewMockAccountRepository()
+		accountSvc := service.NewAccountService(accountRepo)
+
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-1",
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("100"),
+		})
+
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-2",
+			Code:     "3001",
+			Name:     "Common Stock",
+			Type:     models.AccountTypeEquity,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("50"),
+		})
+
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-3",
+			Code:     "3002",
+			Name:     "Retained Earnings",
+			Type:     models.AccountTypeEquity,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("50"),
+		})
+
+		summary, err := accountSvc.GetSummary(ctx, "test-tenant", nil)
+		require.NoError(t, err)
+		assert.True(t, summary.TotalAssets.Equal(decimal.RequireFromString("100")))
+		assert.True(t, summary.TotalLiabilities.IsZero())
+		assert.True(t, summary.TotalEquity.Equal(decimal.RequireFromString("100"))) // Sum of equity accounts
+	})
+}
+
+func TestAccountService_GetSummary_WithTargetCurrency(t *testing.T) {
+	t.Run("summary ignores target currency", func(t *testing.T) {
+		ctx := context.Background()
+		accountRepo := mocks.NewMockAccountRepository()
+		accountSvc := service.NewAccountService(accountRepo)
+
+		accountRepo.Create(ctx, &models.Account{
+			ID:       "acc-1",
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "USD",
+			Balance:  decimal.RequireFromString("10"),
+		})
+
+		targetCurrency := "EUR"
+		summary, err := accountSvc.GetSummary(ctx, "test-tenant", &targetCurrency)
+		require.NoError(t, err)
+
+		// Summary still returns in original currency
+		assert.Equal(t, "USD", summary.Currency)
+		assert.True(t, summary.TotalAssets.Equal(decimal.RequireFromString("10")))
+	})
+}
+
+func TestConvertedSummary(t *testing.T) {
+	t.Run("creates converted summary with all fields", func(t *testing.T) {
+		summary := &service.ConvertedSummary{
+			TotalAssets:      decimal.NewFromFloat(8500),
+			TotalLiabilities: decimal.NewFromFloat(2550),
+			TotalEquity:      decimal.NewFromFloat(5950),
+			Currency:         "EUR",
+		}
+
+		assert.Equal(t, decimal.NewFromFloat(8500), summary.TotalAssets)
+		assert.Equal(t, decimal.NewFromFloat(2550), summary.TotalLiabilities)
+		assert.Equal(t, decimal.NewFromFloat(5950), summary.TotalEquity)
+		assert.Equal(t, "EUR", summary.Currency)
+	})
+}

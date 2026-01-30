@@ -14,12 +14,20 @@ import (
 type MockAccountRepository struct {
 	mu       sync.RWMutex
 	accounts map[string]*models.Account
+	tenantID string
 }
 
 func NewMockAccountRepository() *MockAccountRepository {
 	return &MockAccountRepository{
 		accounts: make(map[string]*models.Account),
+		tenantID: "test-tenant",
 	}
+}
+
+func (m *MockAccountRepository) SetTenantID(tenantID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tenantID = tenantID
 }
 
 func (m *MockAccountRepository) Create(ctx context.Context, acc *models.Account) error {
@@ -66,13 +74,21 @@ type MockJournalEntryRepository struct {
 	mu      sync.RWMutex
 	entries map[string]*models.JournalEntry
 	lines   map[string][]*models.JournalLine
+	tenantID string
 }
 
 func NewMockJournalEntryRepository() *MockJournalEntryRepository {
 	return &MockJournalEntryRepository{
 		entries: make(map[string]*models.JournalEntry),
 		lines:   make(map[string][]*models.JournalLine),
+		tenantID: "test-tenant",
 	}
+}
+
+func (m *MockJournalEntryRepository) SetTenantID(tenantID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tenantID = tenantID
 }
 
 func (m *MockJournalEntryRepository) CreateEntry(ctx context.Context, entry *models.JournalEntry) error {
