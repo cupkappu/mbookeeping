@@ -12,8 +12,8 @@ services:
       CLICKHOUSE_DB: journal_service
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: "test"
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
+#    volumes:
+#      - clickhouse_data:/var/lib/clickhouse
     healthcheck:
       test: ["CMD", "clickhouse-client", "-h", "localhost", "-u", "default", "--password=test", "-q", "SELECT 1"]
       interval: 5s
@@ -21,9 +21,9 @@ services:
       retries: 5
       start_period: 10s
 
-volumes:
-  clickhouse_data:
-    driver: local
+#volumes:
+#  clickhouse_data:
+#    driver: local
 
 networks:
   default:
