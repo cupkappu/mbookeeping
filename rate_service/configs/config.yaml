@@ -7,7 +7,7 @@ redis:
   pool_size: 10
 
 http:
-  port: 8080
+  port: 8081
 
 grpc:
   port: 50051
@@ -27,8 +27,19 @@ providers:
         SOL_USDT: 100.0
         BTC_ETH: 18.0
 
+  - name: "frankfurter"
+    type: "frankfurter"
+    config:
+      ttl: 60
+
+  - name: "cryptocompare"
+    type: "cryptocompare"
+    config:
+      ttl: 60
+
   - name: "aggregator"
     type: "aggregator"
     config:
       providers:
         - "static"
+        - "frankfurter"

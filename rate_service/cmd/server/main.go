@@ -144,6 +144,10 @@ func registerProviders(svc *service.RateService, providerConfigs []configs.Provi
 			p, err = provider.NewStaticProviderFromConfig(pc.Name, pc.Config)
 		case "exchange":
 			p, err = provider.NewExchangeProviderFromConfig(pc.Name, pc.Config)
+		case "frankfurter":
+			p, err = provider.NewFrankfurterProviderFromConfig(pc.Name, pc.Config)
+		case "cryptocompare":
+			p, err = provider.NewCryptoCompareProviderFromConfig(pc.Name, pc.Config)
 		case "aggregator":
 			p, err = provider.NewAggregatorProviderFromConfig(pc.Name, pc.Config)
 		default:
