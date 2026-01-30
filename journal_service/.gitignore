@@ -35,3 +35,5 @@ configs/*.yaml
 # Local data
 data/
 *.log
+TRASH/
+TRASH-FILES.md
