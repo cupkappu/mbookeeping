@@ -14,7 +14,35 @@ const summaryData = {
   balance: 11600,
 };
 
-const categoryData = [
+interface CategoryItem {
+  key: string;
+  category: string;
+  amount: number;
+  type: string;
+  percentage: number;
+}
+
+interface DebtItem {
+  key: string;
+  from: string;
+  to: string;
+  amount: number;
+  currency: string;
+  category: string;
+  status: string;
+  date: string;
+}
+
+interface TrendItem {
+  key: string;
+  month: string;
+  income: number;
+  expense: number;
+  balance: number;
+  change: number;
+}
+
+const categoryData: CategoryItem[] = [
   { key: '1', category: '餐饮', amount: 1200, type: 'EXPENSE', percentage: 35.3 },
   { key: '2', category: '交通', amount: 450, type: 'EXPENSE', percentage: 13.2 },
   { key: '3', category: '购物', amount: 800, type: 'EXPENSE', percentage: 23.5 },
@@ -22,7 +50,7 @@ const categoryData = [
   { key: '5', category: '其他', amount: 550, type: 'EXPENSE', percentage: 16.2 },
 ];
 
-const aaDebts = [
+const aaDebts: DebtItem[] = [
   { key: '1', from: 'User B', to: 'You', amount: 200, currency: 'CNY', category: '住宿', status: 'PENDING', date: '2024-01-15' },
   { key: '2', from: 'You', to: 'User C', amount: 150, currency: 'HKD', category: '餐饮', status: 'PENDING', date: '2024-01-20' },
   { key: '3', from: 'User A', to: 'You', amount: 100, currency: 'HKD', category: '娱乐', status: 'PAID', date: '2024-01-10' },
@@ -135,16 +163,16 @@ export default function ReportsPage() {
               { title: 'Income', dataIndex: 'income', key: 'income', render: (v: number) => `${v} HKD` },
               { title: 'Expense', dataIndex: 'expense', key: 'expense', render: (v: number) => `${v} HKD` },
               { title: 'Balance', dataIndex: 'balance', key: 'balance', render: (v: number) => `${v} HKD` },
-              { title: 'Change', key: 'change', render: (_: unknown, r: { change: number }) => (
+              { title: 'Change', key: 'change', render: (_: unknown, r: TrendItem) => (
                 <Text type={r.change >= 0 ? 'success' : 'danger'}>
                   {r.change >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />} {Math.abs(r.change)}%
                 </Text>
               )},
             ]}
             dataSource={[
-              { key: '1', month: '2024-01', income: 15000, expense: 3400, balance: 11600, change: 15 },
-              { key: '2', month: '2023-12', income: 12000, expense: 3800, balance: 8200, change: -5 },
-              { key: '3', month: '2023-11', income: 14000, expense: 2900, balance: 11100, change: 8 },
+              { key: '1', month: '2024-01', income: 15000, expense: 3400, balance: 11600, change: 15 } as TrendItem,
+              { key: '2', month: '2023-12', income: 12000, expense: 3800, balance: 8200, change: -5 } as TrendItem,
+              { key: '3', month: '2023-11', income: 14000, expense: 2900, balance: 11100, change: 8 } as TrendItem,
             ]}
           />
         </Card>

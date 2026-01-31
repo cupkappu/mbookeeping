@@ -8,7 +8,19 @@ import dayjs from 'dayjs';
 const { Title } = Typography;
 const { Option } = Select;
 
-const mockTransactions = [
+interface TransactionItem {
+  key: string;
+  id: string;
+  type: string;
+  category: string;
+  amount: number;
+  currency: string;
+  date: string;
+  description: string;
+  status: string;
+}
+
+const mockTransactions: TransactionItem[] = [
   { key: '1', id: 'tx-001', type: 'EXPENSE', category: '餐饮', amount: 50, currency: 'HKD', date: '2024-01-30', description: '午餐', status: 'COMPLETED' },
   { key: '2', id: 'tx-002', type: 'INCOME', category: '工资', amount: 15000, currency: 'HKD', date: '2024-01-28', description: '月薪', status: 'COMPLETED' },
   { key: '3', id: 'tx-003', type: 'EXPENSE', category: '交通', amount: 30, currency: 'HKD', date: '2024-01-27', description: '地铁', status: 'COMPLETED' },
@@ -25,12 +37,14 @@ const categories = [
   { value: 'investment', label: '投资收益' },
 ];
 
+import type { ColumnsType } from 'antd/es/table';
+
 export default function TransactionsPage() {
   const [transactions, setTransactions] = useState(mockTransactions);
   const [modalOpen, setModalOpen] = useState(false);
   const [form] = Form.useForm();
 
-  const columns = [
+  const columns: ColumnsType<TransactionItem> = [
     {
       title: 'Date',
       dataIndex: 'date',
@@ -52,7 +66,7 @@ export default function TransactionsPage() {
       title: 'Amount',
       dataIndex: 'amount',
       key: 'amount',
-      render: (amount: number, record: { type: string }) => (
+      render: (amount: number, record: TransactionItem) => (
         <span style={{ color: record.type === 'INCOME' ? '#3f8600' : record.type === 'EXPENSE' ? '#cf1322' : 'inherit' }}>
           {record.type === 'INCOME' ? '+' : record.type === 'EXPENSE' ? '-' : ''}{amount} {record.currency}
         </span>

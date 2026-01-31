@@ -5,7 +5,7 @@ import {
   DashboardOutlined,
   DollarOutlined,
   BarChartOutlined,
-  BankOutlined,
+  FolderOutlined,
   SettingOutlined,
   LogoutOutlined,
   UserOutlined,
@@ -22,8 +22,8 @@ const { Text } = Typography;
 const menuItems = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: 'Dashboard' },
   { key: '/dashboard/transactions', icon: <DollarOutlined />, label: 'Transactions' },
+  { key: '/dashboard/categories', icon: <FolderOutlined />, label: 'Categories' },
   { key: '/dashboard/reports', icon: <BarChartOutlined />, label: 'Reports' },
-  { key: '/dashboard/accounts', icon: <BankOutlined />, label: 'Accounts' },
   { key: '/dashboard/settings', icon: <SettingOutlined />, label: 'Settings' },
 ];
 

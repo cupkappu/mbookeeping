@@ -1,3 +1,5 @@
+'use client';
+
 import { Button, Card, Form, Input, Typography, message } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
