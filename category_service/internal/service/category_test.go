@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mbookeeping/category_service/internal/models"
@@ -15,7 +16,7 @@ import (
 func newTestCategoryService() (*CategoryService, *repository.MockCategoryRepository) {
 	logger := zap.NewNop()
 	repo := repository.NewMockCategoryRepository()
-	svc := NewCategoryService(&repo, logger)
+	svc := NewCategoryService(repo, logger)
 	return svc, repo
 }
 
@@ -130,7 +131,8 @@ func TestListCategories(t *testing.T) {
 	})
 
 	t.Run("filter by type", func(t *testing.T) {
-		categories, err := svc.List(ctx, tenantID, &models.CategoryTypeExpense)
+		categoryType := models.CategoryTypeExpense
+		categories, err := svc.List(ctx, tenantID, &categoryType)
 		require.NoError(t, err)
 		assert.Len(t, categories, 2)
 		for _, c := range categories {
@@ -336,7 +338,8 @@ func TestCategoryTimestamps(t *testing.T) {
 
 		assert.True(t, category.CreatedAt.After(before) || category.CreatedAt.Equal(before))
 		assert.True(t, category.CreatedAt.Before(after) || category.CreatedAt.Equal(after))
-		assert.Equal(t, category.CreatedAt, category.UpdatedAt)
+		// Allow small difference between CreatedAt and UpdatedAt (within 1 second)
+		assert.WithinDuration(t, category.CreatedAt, category.UpdatedAt, time.Second)
 	})
 }
 

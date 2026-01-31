@@ -9,8 +9,8 @@ import (
 	"github.com/mbookeeping/category_service/internal/models"
 )
 
-// CategoryRepository defines the interface for category data access
-type CategoryRepository interface {
+// CategoryRepositoryInterface defines the interface for category data access
+type CategoryRepositoryInterface interface {
 	Create(ctx context.Context, c *models.Category) error
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*models.Category, error)
 	List(ctx context.Context, tenantID uuid.UUID, categoryType *models.CategoryType) ([]*models.Category, error)
@@ -30,7 +30,7 @@ type MockCategoryRepository struct {
 func NewMockCategoryRepository() *MockCategoryRepository {
 	return &MockCategoryRepository{
 		categories: make(map[uuid.UUID]*models.Category),
-		tenantID:   "test-tenant",
+		tenantID:   "11111111-1111-1111-1111-111111111111",
 	}
 }
 
@@ -47,7 +47,6 @@ func (m *MockCategoryRepository) Create(ctx context.Context, c *models.Category)
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
 	}
-	c.TenantID = uuid.MustParse(m.tenantID)
 	c.CreatedAt = time.Now()
 	c.UpdatedAt = time.Now()
 	m.categories[c.ID] = c
@@ -123,7 +122,7 @@ func (m *MockCategoryRepository) Clear() {
 func CreateTestCategory(id, name string, categoryType models.CategoryType, parentID *uuid.UUID) *models.Category {
 	return &models.Category{
 		ID:       uuid.MustParse(id),
-		TenantID: uuid.MustParse("test-tenant"),
+		TenantID: uuid.MustParse("11111111-1111-1111-1111-111111111111"),
 		Name:     name,
 		Type:     categoryType,
 		ParentID: parentID,

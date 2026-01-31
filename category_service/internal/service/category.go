@@ -20,12 +20,12 @@ var (
 
 // CategoryService handles category business logic
 type CategoryService struct {
-	repo   *repository.CategoryRepository
+	repo   repository.CategoryRepositoryInterface
 	logger *zap.Logger
 }
 
 // NewCategoryService creates a new category service
-func NewCategoryService(repo *repository.CategoryRepository, logger *zap.Logger) *CategoryService {
+func NewCategoryService(repo repository.CategoryRepositoryInterface, logger *zap.Logger) *CategoryService {
 	return &CategoryService{
 		repo:   repo,
 		logger: logger,
@@ -150,15 +150,18 @@ func (s *CategoryService) Delete(ctx context.Context, tenantID, id uuid.UUID) er
 
 // GetExpenseCategories gets all expense categories
 func (s *CategoryService) GetExpenseCategories(ctx context.Context, tenantID uuid.UUID) ([]*models.Category, error) {
-	return s.List(ctx, tenantID, &models.CategoryTypeExpense)
+	categoryType := models.CategoryTypeExpense
+	return s.List(ctx, tenantID, &categoryType)
 }
 
 // GetIncomeCategories gets all income categories
 func (s *CategoryService) GetIncomeCategories(ctx context.Context, tenantID uuid.UUID) ([]*models.Category, error) {
-	return s.List(ctx, tenantID, &models.CategoryTypeIncome)
+	categoryType := models.CategoryTypeIncome
+	return s.List(ctx, tenantID, &categoryType)
 }
 
 // GetTransferCategories gets all transfer categories
 func (s *CategoryService) GetTransferCategories(ctx context.Context, tenantID uuid.UUID) ([]*models.Category, error) {
-	return s.List(ctx, tenantID, &models.CategoryTypeTransfer)
+	categoryType := models.CategoryTypeTransfer
+	return s.List(ctx, tenantID, &categoryType)
 }
