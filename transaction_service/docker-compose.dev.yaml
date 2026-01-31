@@ -18,5 +18,5 @@ services:
       timeout: 5s
       retries: 5
 
-#volumes:
-#  transaction_postgres_data:
+volumes:
+  transaction_postgres_data:

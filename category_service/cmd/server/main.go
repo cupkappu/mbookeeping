@@ -50,6 +50,11 @@ func main() {
 	categoryRepo := repository.NewCategoryRepository(db, cfg.Database.TablePrefix)
 	categorySvc := service.NewCategoryService(categoryRepo, logger)
 
+	// Initialize database schema
+	if err := categoryRepo.InitSchema(context.Background()); err != nil {
+		logger.Fatal("Failed to initialize schema", zap.Error(err))
+	}
+
 	restHandler := rest.NewHandler(categorySvc, logger)
 	router := chi.NewMux()
 

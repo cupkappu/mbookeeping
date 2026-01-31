@@ -7,7 +7,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/mbookeeping/report_service/internal/models"
 	"github.com/mbookeeping/report_service/internal/service"
+	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
 )
 
@@ -104,6 +106,16 @@ func (h *Handler) GetByCategoryReport(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to get by-category report", zap.Error(err))
 		h.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	if report == nil {
+		// Return empty report structure instead of null
+		report = &models.ByCategoryReport{
+			Period:      period,
+			Type:        categoryType,
+			Categories:  []*models.CategorySummary{},
+			TotalAmount: decimal.Zero,
+		}
 	}
 
 	h.writeJSON(w, http.StatusOK, report)

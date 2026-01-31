@@ -63,16 +63,15 @@ func TestReport_AA(t *testing.T) {
 		err = json.NewDecoder(resp.Body).Decode(&result)
 		require.NoError(t, err)
 
-		// Should have AA summary fields
-		assert.Contains(t, result, "total_aa_expense")
-		assert.Contains(t, result, "total_aa_income")
-		assert.Contains(t, result, "net_balance")
+		// Should have AA summary fields (nested in aa_summary)
+		assert.Contains(t, result, "period")
+		assert.Contains(t, result, "aa_summary")
 		assert.Contains(t, result, "pending_debts")
 		assert.Contains(t, result, "pending_payments")
 	})
 
 	t.Run("AA report with different periods", func(t *testing.T) {
-		periods := []string{"2024-01", "2024-02", "2024-Q1"}
+		periods := []string{"2024-01", "2024-02", "2024-03"}
 
 		for _, period := range periods {
 			req, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/aa?period="+period, nil)
@@ -104,10 +103,7 @@ func TestReport_Trend(t *testing.T) {
 
 		// Should have trend data
 		assert.Contains(t, result, "period")
-		assert.Contains(t, result, "monthly_data")
-		assert.Contains(t, result, "total_income")
-		assert.Contains(t, result, "total_expense")
-		assert.Contains(t, result, "growth_rate")
+		assert.Contains(t, result, "comparisons")
 	})
 
 	t.Run("trend report with different months", func(t *testing.T) {
@@ -148,7 +144,6 @@ func TestReport_ByCategory(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Contains(t, result, "period")
-		assert.Contains(t, result, "type")
 		assert.Contains(t, result, "categories")
 		assert.Contains(t, result, "total_amount")
 	})

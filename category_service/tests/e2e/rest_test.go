@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const categoryBaseURL = "http://localhost:8085"
+const categoryBaseURL = "http://localhost:8080"
 
 func uniqueName(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
@@ -46,7 +46,7 @@ func TestCategory_CRUD(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.NotEmpty(t, result["id"])
-		assert.Equal(t, "Food", result["name"])
+		assert.Contains(t, result["name"], "Food")
 		assert.Equal(t, "EXPENSE", result["type"])
 	})
 

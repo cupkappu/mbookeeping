@@ -6,7 +6,7 @@ app:
 database:
   host: "localhost"
   port: 5434
-  username: "postgres"
+  user: "postgres"
   password: "postgres"
   name: "category_db"
   table_prefix: "category_"

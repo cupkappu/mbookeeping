@@ -78,3 +78,11 @@ type TransactionSummary struct {
 	Category    string           `json:"category"`
 	CreatedAt   time.Time        `json:"created_at"`
 }
+
+// ByCategoryReport represents report grouped by category
+type ByCategoryReport struct {
+	Period        string              `json:"period"`
+	Type          string              `json:"type,omitempty"`
+	Categories    []*CategorySummary  `json:"categories"`
+	TotalAmount   decimal.Decimal     `json:"total_amount"`
+}

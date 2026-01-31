@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **Go monorepo with 5 microservices** for an accounting/bookkeeping application:
+This is a **Go monorepo with 7 microservices + Next.js frontend** for an accounting/bookkeeping application:
 
 | Service | Protocol | Purpose |
 |---------|----------|---------|
@@ -13,21 +13,27 @@ This is a **Go monorepo with 5 microservices** for an accounting/bookkeeping app
 | **identity_service** | REST + gRPC | User auth, JWT tokens |
 | **transaction_service** | gRPC | Transaction splitting, group management |
 | **social_service** | REST + gRPC | Friend relationships, AA split groups |
+| **category_service** | REST + gRPC | Transaction categories |
+| **report_service** | REST | Financial reports, analytics |
+| **frontend** | Next.js | React UI with Ant Design |
 
 ## Common Commands
 
 ```bash
-# Start dependencies for all services
+# Start all service dependencies and run tests
 ./run_tests.sh
 
 # Start dependencies for a specific service
 docker-compose -f <service>/docker-compose.dev.yaml up -d
 
-# Build and run a service
+# Run a single service
 cd <service> && make run
 
 # Run tests for a service
 cd <service> && make test
+
+# Run linter
+cd <service> && make lint
 
 # Run E2E tests (where available)
 cd <service> && make test-e2e
@@ -48,11 +54,16 @@ cd <service> && make test-e2e
 │   (gRPC :50052)     │                       │                     │
 └─────────────────────┘                       └─────────────────────┘
 
-┌─────────────────────┐
-│   social_service    │
-│   (REST :8080)      │
-│   (gRPC :50054)     │
-└─────────────────────┘
+┌─────────────────────┐         gRPC          ┌─────────────────────┐
+│   social_service    │ ◄──────────────────►  │   category_service  │
+│   (REST :8080)      │                       │   (REST :8080)      │
+│   (gRPC :50054)     │                       │   (gRPC :50055)     │
+└─────────────────────┘                       └─────────────────────┘
+
+┌─────────────────────┐         REST          ┌─────────────────────┐
+│   report_service    │ ◄──────────────────►  │      frontend       │
+│   (REST :8080)      │                       │   (Next.js :3000)   │
+└─────────────────────┘                       └─────────────────────┘
 ```
 
 ### Services
@@ -64,6 +75,9 @@ cd <service> && make test-e2e
 | identity_service | chi/v5, gRPC | PostgreSQL | JWT auth, bcrypt passwords |
 | transaction_service | gRPC | PostgreSQL | AA split algorithm, group management |
 | social_service | chi/v5, gRPC | PostgreSQL | Friend graph, expense splitting |
+| category_service | chi/v5, gRPC | PostgreSQL | Category hierarchy, CRUD |
+| report_service | chi/v5 | PostgreSQL | Aggregation queries, analytics |
+| frontend | Next.js, Ant Design | - | React, TypeScript |
 
 ## Rules
 

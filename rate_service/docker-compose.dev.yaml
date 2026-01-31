@@ -14,9 +14,9 @@ services:
       timeout: 3s
       retries: 5
 
-#volumes:
-#  redis_data:
-#    driver: local
+volumes:
+  redis_data:
+    driver: local
 
 networks:
   default:

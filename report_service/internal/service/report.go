@@ -216,7 +216,7 @@ func (s *ReportService) GetTrendReport(ctx context.Context, tenantID uuid.UUID, 
 }
 
 // GetByCategoryReport gets the category breakdown report
-func (s *ReportService) GetByCategoryReport(ctx context.Context, tenantID uuid.UUID, period string, categoryType string) ([]*models.CategorySummary, error) {
+func (s *ReportService) GetByCategoryReport(ctx context.Context, tenantID uuid.UUID, period string, categoryType string) (*models.ByCategoryReport, error) {
 	from, to, err := parsePeriod(period)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPeriod, err)
@@ -262,11 +262,20 @@ func (s *ReportService) GetByCategoryReport(ctx context.Context, tenantID uuid.U
 	}
 
 	var result []*models.CategorySummary
+	var totalAmount decimal.Decimal
 	for _, summary := range categoryAmounts {
 		result = append(result, summary)
+		totalAmount = totalAmount.Add(summary.Amount)
 	}
 
-	return result, nil
+	report := &models.ByCategoryReport{
+		Period:      period,
+		Type:        categoryType,
+		Categories:  result,
+		TotalAmount: totalAmount,
+	}
+
+	return report, nil
 }
 
 // parsePeriod parses a period string like "2024-01" into from and to times

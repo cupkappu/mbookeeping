@@ -11,9 +11,10 @@ FRONTEND_SERVICES=("frontend")
 cleanup() {
     echo "==> Cleaning up..."
     for svc in "${SERVICES[@]}"; do
-        if docker compose -f "$svc/docker-compose.dev.yaml" ps -q 2>/dev/null | grep -q .; then
+        if [ -f "$svc/docker-compose.dev.yaml" ]; then
             echo "Stopping $svc..."
-            docker compose -f "$svc/docker-compose.dev.yaml" down -v --remove-orphans 2>/dev/null || true
+            # Use --volumes to remove volumes, ignore errors if containers/volumes don't exist
+            docker compose -f "$svc/docker-compose.dev.yaml" down --remove-orphans --volumes 2>/dev/null || true
         fi
     done
 }

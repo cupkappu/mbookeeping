@@ -285,9 +285,9 @@ func TestGetByCategoryReport(t *testing.T) {
 		report, err := svc.GetByCategoryReport(ctx, tenantID, "2024-01", "EXPENSE")
 		require.NoError(t, err)
 
-		assert.Len(t, report, 2)
+		assert.Len(t, report.Categories, 2)
 		var total decimal.Decimal
-		for _, cat := range report {
+		for _, cat := range report.Categories {
 			total = total.Add(cat.Amount)
 		}
 		assert.Equal(t, decimal.NewFromInt(150), total)
@@ -309,7 +309,7 @@ func TestGetByCategoryReport(t *testing.T) {
 
 		// Should have the uncategorized entry
 		var found bool
-		for _, cat := range report {
+		for _, cat := range report.Categories {
 			if cat.Category == "" {
 				found = true
 				assert.Equal(t, decimal.NewFromInt(200), cat.Amount)

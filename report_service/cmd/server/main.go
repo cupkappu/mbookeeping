@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/mbookeeping/report_service/internal/api/rest"
 	"github.com/mbookeeping/report_service/internal/client"
 	"github.com/mbookeeping/report_service/internal/config"
@@ -99,9 +100,12 @@ func main() {
 // tenantMiddleware extracts tenant_id from header (in production, this would be done by auth middleware)
 func tenantMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tenantID := r.Header.Get("X-Tenant-ID")
-		if tenantID == "" {
-			tenantID = "11111111-1111-1111-1111-111111111111" // Default for testing
+		tenantIDStr := r.Header.Get("X-Tenant-ID")
+		var tenantID uuid.UUID
+		if tenantIDStr == "" {
+			tenantID = uuid.MustParse("11111111-1111-1111-1111-111111111111") // Default for testing
+		} else {
+			tenantID = uuid.MustParse(tenantIDStr)
 		}
 
 		ctx := context.WithValue(r.Context(), "tenant_id", tenantID)
