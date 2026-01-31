@@ -15,8 +15,8 @@ import (
 
 // Handler handles REST API requests
 type Handler struct {
-	userRepo   *repository.UserRepository
-	tenantRepo *repository.TenantRepository
+	userRepo   repository.UserRepositoryInterface
+	tenantRepo repository.TenantRepositoryInterface
 	jwtService *service.JWTService
 	bcryptCost int
 	logger     *zap.Logger
@@ -24,8 +24,8 @@ type Handler struct {
 
 // NewHandler creates a new REST handler
 func NewHandler(
-	userRepo *repository.UserRepository,
-	tenantRepo *repository.TenantRepository,
+	userRepo repository.UserRepositoryInterface,
+	tenantRepo repository.TenantRepositoryInterface,
 	jwtService *service.JWTService,
 	bcryptCost int,
 	logger *zap.Logger,
@@ -88,6 +88,11 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 	if req.Email == "" || req.Password == "" {
 		h.writeError(w, http.StatusBadRequest, "email and password are required")
+		return
+	}
+
+	if err := validatePassword(req.Password); err != nil {
+		h.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -288,4 +293,27 @@ func extractToken(r *http.Request) string {
 		return auth[7:]
 	}
 	return ""
+}
+
+// validatePassword checks password strength
+func validatePassword(password string) error {
+	if len(password) < 8 {
+		return errors.New("password must be at least 8 characters")
+	}
+	hasUpper := false
+	hasLower := false
+	hasDigit := false
+	for _, ch := range password {
+		if ch >= 'A' && ch <= 'Z' {
+			hasUpper = true
+		} else if ch >= 'a' && ch <= 'z' {
+			hasLower = true
+		} else if ch >= '0' && ch <= '9' {
+			hasDigit = true
+		}
+	}
+	if !hasUpper || !hasLower || !hasDigit {
+		return errors.New("password must contain uppercase, lowercase, and digit")
+	}
+	return nil
 }
