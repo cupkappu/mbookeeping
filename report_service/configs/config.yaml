@@ -1,0 +1,13 @@
+server:
+  host: "0.0.0.0"
+  port: 8080
+
+database:
+  host: "localhost"
+  port: 5432
+  username: "postgres"
+  password: "postgres"
+  database: "report_db"
+  table_prefix: "report_"
+  max_open_conns: 25
+  max_idle_conns: 5

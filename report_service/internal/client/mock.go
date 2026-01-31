@@ -2,9 +2,9 @@ package client
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/mbookeeping/report_service/internal/models"
 	"github.com/shopspring/decimal"
 )
 

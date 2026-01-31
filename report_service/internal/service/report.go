@@ -163,7 +163,7 @@ func (s *ReportService) GetAAReport(ctx context.Context, tenantID uuid.UUID, per
 
 // GetTrendReport gets the trend analysis report
 func (s *ReportService) GetTrendReport(ctx context.Context, tenantID uuid.UUID, period string, months int) (*models.TrendReport, error) {
-	from, to, err := parsePeriod(period)
+	from, _, err := parsePeriod(period)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPeriod, err)
 	}
