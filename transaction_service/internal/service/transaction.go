@@ -32,7 +32,7 @@ type RateClient interface {
 
 // TransactionService handles transaction business logic
 type TransactionService struct {
-	txRepo      *repository.TransactionRepository
+	txRepo      repository.TransactionRepositoryInterface
 	journalSvc  JournalClient
 	rateSvc     RateClient
 	logger      *zap.Logger
@@ -40,7 +40,7 @@ type TransactionService struct {
 
 // NewTransactionService creates a new transaction service
 func NewTransactionService(
-	txRepo *repository.TransactionRepository,
+	txRepo repository.TransactionRepositoryInterface,
 	journalSvc JournalClient,
 	rateSvc RateClient,
 	logger *zap.Logger,
@@ -129,8 +129,8 @@ func (s *TransactionService) Create(ctx context.Context, tenantID, userID uuid.U
 		return nil, fmt.Errorf("failed to create transaction: %w", err)
 	}
 
-	// For EXPENSE/INCOME, create journal entry
-	if input.Type == models.TransactionTypeExpense || input.Type == models.TransactionTypeIncome {
+	// For EXPENSE, INCOME, and AA_SPLIT, create journal entry
+	if input.Type == models.TransactionTypeExpense || input.Type == models.TransactionTypeIncome || input.Type == models.TransactionTypeAASplit {
 		journalEntry, err := s.buildJournalEntry(tx, input.Currency)
 		if err != nil {
 			s.logger.Error("failed to build journal entry", zap.Error(err))

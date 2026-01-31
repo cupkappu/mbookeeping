@@ -59,6 +59,13 @@ func (m *MockJournalClient) SetShouldFail(shouldFail bool) {
 	m.shouldFail = shouldFail
 }
 
+func (m *MockJournalClient) Clear() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries = make([]*models.JournalEntryInput, 0)
+	m.createCallCount = 0
+}
+
 // MockRateClient is a mock implementation of RateClient
 type MockRateClient struct {
 	mu             sync.RWMutex
@@ -180,7 +187,7 @@ func TestValidateCreateInput(t *testing.T) {
 }
 
 func TestCreateTransaction(t *testing.T) {
-	svc, repo, journalClient, _ := newTestTransactionService()
+	svc, _, journalClient, _ := newTestTransactionService()
 	ctx := context.Background()
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -269,6 +276,8 @@ func TestCreateTransaction(t *testing.T) {
 	})
 
 	t.Run("journal entry created for expense", func(t *testing.T) {
+		journalClient.Clear()
+
 		input := CreateTransactionInput{
 			Type:        models.TransactionTypeExpense,
 			Description: "Dinner",
@@ -296,7 +305,7 @@ func TestCreateTransaction(t *testing.T) {
 }
 
 func TestGetByID(t *testing.T) {
-	svc, repo, _, _ := newTestTransactionService()
+	svc, _, _, _ := newTestTransactionService()
 	ctx := context.Background()
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -533,7 +542,7 @@ func TestCancelTransaction(t *testing.T) {
 
 		_, err = svc.Cancel(ctx, tenantID, tx.ID)
 		assert.ErrorIs(t, err, ErrInvalidTransaction)
-		assert.Contains(t, err.Error(), "not pending")
+		assert.Contains(t, err.Error(), "only pending transactions can be cancelled")
 	})
 }
 
@@ -613,6 +622,8 @@ func TestCreateAASplit(t *testing.T) {
 	splitUser2ID := uuid.New()
 
 	t.Run("create aa split with 2 other users", func(t *testing.T) {
+		journalClient.Clear()
+
 		totalAmount := decimal.NewFromInt(300) // 300 / 3 = 100 each
 		splitAmount := decimal.NewFromInt(100)
 
@@ -710,26 +721,24 @@ func TestGetBalance(t *testing.T) {
 	})
 
 	t.Run("get balance with transactions", func(t *testing.T) {
-		// Add receivable transaction (user is owed money)
+		// Add receivable transaction (user is owed money by another user)
+		otherUserID := uuid.New()
+		txID := uuid.New()
 		repo.Create(ctx, &models.Transaction{
-			ID:       uuid.New(),
+			ID:       txID,
 			TenantID: tenantID,
 			UserID:   userID,
 			Type:     models.TransactionTypeAASplit,
 			Status:   models.TransactionStatusPending,
 			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-			Legs: []*models.Leg{
-				{
-					ID:            uuid.New(),
-					TransactionID: uuid.New(),
-					FromParty:     models.Party{Type: models.PartyTypeUser, UserID: &userID},
-					ToParty:       models.Party{Type: models.PartyTypeUser, UserID: &userID},
-					Amount:        decimal.NewFromInt(200),
-					Direction:     models.DirectionReceivable,
-					CreatedAt:     time.Now(),
-				},
-			},
+		})
+		repo.AddLeg(txID, &models.Leg{
+			TransactionID: txID,
+			FromParty:     models.Party{Type: models.PartyTypeUser, UserID: &otherUserID}, // other user pays
+			ToParty:       models.Party{Type: models.PartyTypeUser, UserID: &userID},     // current user receives
+			Amount:        decimal.NewFromInt(200),
+			Direction:     models.DirectionReceivable,
+			CreatedAt:     time.Now(),
 		})
 
 		balance, err := svc.GetBalance(ctx, tenantID, userID)
@@ -800,7 +809,6 @@ func TestMapLegToAccount(t *testing.T) {
 
 func TestBuildJournalEntry(t *testing.T) {
 	svc, _, _, _ := newTestTransactionService()
-	ctx := context.Background()
 	tenantID := uuid.New()
 	userID := uuid.New()
 

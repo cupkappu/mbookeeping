@@ -10,6 +10,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// TransactionRepositoryInterface defines the interface for transaction data access
+type TransactionRepositoryInterface interface {
+	Create(ctx context.Context, tx *models.Transaction) error
+	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*models.Transaction, error)
+	List(ctx context.Context, tenantID uuid.UUID, from, to *time.Time) ([]*models.Transaction, error)
+	UpdateStatus(ctx context.Context, id uuid.UUID, status models.TransactionStatus) error
+	GetBalanceByUser(ctx context.Context, tenantID, userID uuid.UUID) (decimal.Decimal, error)
+}
+
 // MockTransactionRepository is a mock implementation for testing
 type MockTransactionRepository struct {
 	mu           sync.RWMutex
@@ -23,7 +32,7 @@ func NewMockTransactionRepository() *MockTransactionRepository {
 	return &MockTransactionRepository{
 		transactions: make(map[string]*models.Transaction),
 		legs:         make(map[string][]*models.Leg),
-		tenantID:     "test-tenant",
+		tenantID:     "11111111-1111-1111-1111-111111111111",
 	}
 }
 
@@ -37,10 +46,9 @@ func (m *MockTransactionRepository) Create(ctx context.Context, tx *models.Trans
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if tx.ID == "" {
+	if tx.ID == uuid.Nil {
 		tx.ID = uuid.New()
 	}
-	tx.TenantID = uuid.MustParse(m.tenantID)
 	m.transactions[tx.ID.String()] = tx
 
 	for _, leg := range tx.Legs {
@@ -109,14 +117,24 @@ func (m *MockTransactionRepository) GetBalanceByUser(ctx context.Context, tenant
 					balance = balance.Sub(leg.Amount)
 				case models.DirectionWaive:
 					balance = balance.Sub(leg.Amount)
+				case models.DirectionExpense:
+					balance = balance.Sub(leg.Amount)
+				case models.DirectionIncome:
+					balance = balance.Add(leg.Amount)
 				}
 			}
 			if leg.ToParty.UserID != nil && *leg.ToParty.UserID == userID {
 				switch leg.Direction {
 				case models.DirectionReceivable:
-					balance = balance.Sub(leg.Amount)
-				case models.DirectionPayable:
 					balance = balance.Add(leg.Amount)
+				case models.DirectionPayable:
+					balance = balance.Sub(leg.Amount)
+				case models.DirectionWaive:
+					balance = balance.Add(leg.Amount)
+				case models.DirectionExpense:
+					balance = balance.Add(leg.Amount)
+				case models.DirectionIncome:
+					balance = balance.Sub(leg.Amount)
 				}
 			}
 		}
@@ -129,6 +147,16 @@ func (m *MockTransactionRepository) Clear() {
 	defer m.mu.Unlock()
 	m.transactions = make(map[string]*models.Transaction)
 	m.legs = make(map[string][]*models.Leg)
+}
+
+func (m *MockTransactionRepository) AddLeg(txID uuid.UUID, leg *models.Leg) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if leg.ID == uuid.Nil {
+		leg.ID = uuid.New()
+	}
+	leg.TransactionID = txID
+	m.legs[txID.String()] = append(m.legs[txID.String()], leg)
 }
 
 // Helper functions for creating test data
