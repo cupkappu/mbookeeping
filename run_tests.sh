@@ -5,7 +5,8 @@
 
 set -e
 
-SERVICES=("rate_service" "journal_service" "identity_service" "transaction_service")
+SERVICES=("rate_service" "journal_service" "identity_service" "transaction_service" "social_service" "category_service" "report_service")
+FRONTEND_SERVICES=("frontend")
 
 cleanup() {
     echo "==> Cleaning up..."
