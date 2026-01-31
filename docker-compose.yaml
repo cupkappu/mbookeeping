@@ -1,0 +1,180 @@
+version: '3.8'
+
+services:
+  # Redis for rate_service caching
+  redis:
+    image: redis:7-alpine
+    container_name: mbookeeping-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ClickHouse for journal_service
+  clickhouse:
+    image: clickhouse/clickhouse-server:23.8
+    container_name: mbookeeping-clickhouse
+    ports:
+      - "8123:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+  # PostgreSQL shared instance
+  postgres:
+    image: postgres:15-alpine
+    container_name: mbookeeping-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: mbookeeping
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # rate_service (REST :8080, gRPC :50051)
+  rate_service:
+    build:
+      context: ./rate_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-rate-service
+    ports:
+      - "8080:8080"
+      - "50051:50051"
+    environment:
+      - REDIS_ADDR=redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # journal_service (GraphQL :8080)
+  journal_service:
+    build:
+      context: ./journal_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-journal-service
+    ports:
+      - "8081:8080"
+    environment:
+      - CLICKHOUSE_HOST=clickhouse:9000
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # identity_service (REST :8080, gRPC :50052)
+  identity_service:
+    build:
+      context: ./identity_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-identity-service
+    ports:
+      - "8082:8080"
+      - "50052:50052"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=mbookeeping
+      - DB_TABLE_PREFIX=identity_
+    depends_on:
+      postgres:
+        condition: service_started
+    restart: unless-stopped
+
+  # transaction_service (gRPC :50053)
+  transaction_service:
+    build:
+      context: ./transaction_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-transaction-service
+    ports:
+      - "50053:50053"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=mbookeeping
+      - DB_TABLE_PREFIX=transaction_
+      - JOURNAL_SERVICE_ADDR=journal_service:50051
+      - RATE_SERVICE_ADDR=rate_service:50051
+      - IDENTITY_SERVICE_ADDR=identity_service:50052
+    depends_on:
+      - identity_service
+      - journal_service
+      - rate_service
+    restart: unless-stopped
+
+  # social_service (REST :8080, gRPC :50054)
+  social_service:
+    build:
+      context: ./social_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-social-service
+    ports:
+      - "8083:8080"
+      - "50054:50054"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=mbookeeping
+      - DB_TABLE_PREFIX=social_
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  # category_service (REST :8080)
+  category_service:
+    build:
+      context: ./category_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-category-service
+    ports:
+      - "8084:8080"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=mbookeeping
+      - DB_TABLE_PREFIX=category_
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  # report_service (REST :8080)
+  report_service:
+    build:
+      context: ./report_service
+      dockerfile: Dockerfile
+    container_name: mbookeeping-report-service
+    ports:
+      - "8085:8080"
+    depends_on:
+      - transaction_service
+      - journal_service
+      - category_service
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  clickhouse_data:
+  postgres_data:
+
+networks:
+  default:
+    name: mbookeeping-network
