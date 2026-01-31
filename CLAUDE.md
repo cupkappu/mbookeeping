@@ -4,30 +4,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **monorepo with two Go microservices** for an accounting/bookkeeping application:
+This is a **Go monorepo with 5 microservices** for an accounting/bookkeeping application:
 
-1. **rate_service** - Cryptocurrency exchange rate service (REST + gRPC)
-2. **journal_service** - Double-entry accounting journal service (GraphQL)
-
-The services communicate via gRPC: journal_service calls rate_service for currency conversion.
+| Service | Protocol | Purpose |
+|---------|----------|---------|
+| **rate_service** | REST + gRPC | Cryptocurrency exchange rates, path-finding |
+| **journal_service** | GraphQL | Double-entry accounting journal |
+| **identity_service** | REST + gRPC | User auth, JWT tokens |
+| **transaction_service** | gRPC | Transaction splitting, group management |
+| **social_service** | REST + gRPC | Friend relationships, AA split groups |
 
 ## Common Commands
 
 ```bash
-# Start dependencies (Redis for rate_service, ClickHouse for journal_service)
-docker-compose -f rate_service/docker-compose.dev.yaml up -d
-docker-compose -f journal_service/docker-compose.dev.yaml up -d
+# Start dependencies for all services
+./run_tests.sh
 
-# Build and run rate_service
-cd rate_service && make run
+# Start dependencies for a specific service
+docker-compose -f <service>/docker-compose.dev.yaml up -d
 
-# Build and run journal_service
-cd journal_service && make run
+# Build and run a service
+cd <service> && make run
 
 # Run tests for a service
 cd <service> && make test
 
-# Run E2E tests for a service
+# Run E2E tests (where available)
 cd <service> && make test-e2e
 ```
 
@@ -38,25 +40,40 @@ cd <service> && make test-e2e
 │   rate_service      │ ◄──────────────────►  │   journal_service   │
 │   (REST :8080)      │    localhost:50051   │   (GraphQL :8080)   │
 │   (gRPC :50051)     │                       │                     │
-│                     │                       │                     │
-│  - Redis cache      │                       │  - ClickHouse       │
-│  - Rate providers   │                       │  - JWT auth         │
-│  - Graph path find  │                       │  - Double-entry val │
 └─────────────────────┘                       └─────────────────────┘
+
+┌─────────────────────┐         gRPC          ┌─────────────────────┐
+│ identity_service    │ ◄──────────────────►  │ transaction_service │
+│   (REST :8080)      │    localhost:50052   │   (gRPC :50053)     │
+│   (gRPC :50052)     │                       │                     │
+└─────────────────────┘                       └─────────────────────┘
+
+┌─────────────────────┐
+│   social_service    │
+│   (REST :8080)      │
+│   (gRPC :50054)     │
+└─────────────────────┘
 ```
 
-### Rate Service
-- **Technology**: Go, chi/v5 (REST), gRPC, Redis, Zap logging
-- **Key patterns**: Provider interface, Dijkstra graph path-finding, layered caching
-- **Entry**: `rate_service/cmd/server/main.go`
+### Services
 
-### Journal Service
-- **Technology**: Go, gqlgen (GraphQL), ClickHouse, JWT auth, shopspring/decimal
-- **Key patterns**: Multi-tenancy (`tenants_{tenant_id}`), double-entry validation, repository pattern
-- **Entry**: `journal_service/cmd/server/main.go`
+| Service | Tech | Storage | Key Patterns |
+|---------|------|---------|--------------|
+| rate_service | chi/v5, gRPC, Redis | Redis | Provider interface, Dijkstra path-finding |
+| journal_service | gqlgen, ClickHouse | ClickHouse | Multi-tenancy, double-entry validation |
+| identity_service | chi/v5, gRPC | PostgreSQL | JWT auth, bcrypt passwords |
+| transaction_service | gRPC | PostgreSQL | AA split algorithm, group management |
+| social_service | chi/v5, gRPC | PostgreSQL | Friend graph, expense splitting |
+
+## Rules
+
+1. **TDD Workflow**: For any feature or bug fix, **write tests first**, then implement code to pass tests. Never write implementation code without corresponding tests.
+2. **Dependency Management**: All service dependencies must be added to `docker-compose.dev.yaml` in the respective service directory.
+3. **Test Script**: When adding new services, update `run_tests.sh` to include them in the `SERVICES` array.
 
 ## Service-Specific Guidance
 
-Each service has its own CLAUDE.md with detailed commands and patterns:
+Each service has its own CLAUDE.md with detailed patterns and commands:
 - `rate_service/CLAUDE.md`
 - `journal_service/CLAUDE.md`
+- `transaction_service/CLAUDE.md`

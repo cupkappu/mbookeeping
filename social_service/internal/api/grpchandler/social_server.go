@@ -5,9 +5,9 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/mbookeeping/social_service/api/proto/social"
-	"github.com/mbookeeping/social_service/internal/models"
-	"github.com/mbookeeping/social_service/internal/service"
+	"social_service/api/proto/social"
+	"social_service/internal/models"
+	"social_service/internal/service"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )

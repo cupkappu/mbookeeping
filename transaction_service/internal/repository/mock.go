@@ -1,0 +1,168 @@
+package repository
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/mbookeeping/transaction_service/internal/models"
+	"github.com/shopspring/decimal"
+)
+
+// MockTransactionRepository is a mock implementation for testing
+type MockTransactionRepository struct {
+	mu           sync.RWMutex
+	transactions map[string]*models.Transaction
+	legs         map[string][]*models.Leg
+	tenantID     string
+}
+
+// NewMockTransactionRepository creates a new mock transaction repository
+func NewMockTransactionRepository() *MockTransactionRepository {
+	return &MockTransactionRepository{
+		transactions: make(map[string]*models.Transaction),
+		legs:         make(map[string][]*models.Leg),
+		tenantID:     "test-tenant",
+	}
+}
+
+func (m *MockTransactionRepository) SetTenantID(tenantID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tenantID = tenantID
+}
+
+func (m *MockTransactionRepository) Create(ctx context.Context, tx *models.Transaction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if tx.ID == "" {
+		tx.ID = uuid.New()
+	}
+	tx.TenantID = uuid.MustParse(m.tenantID)
+	m.transactions[tx.ID.String()] = tx
+
+	for _, leg := range tx.Legs {
+		if leg.ID == uuid.Nil {
+			leg.ID = uuid.New()
+		}
+		leg.TransactionID = tx.ID
+		m.legs[tx.ID.String()] = append(m.legs[tx.ID.String()], leg)
+	}
+
+	return nil
+}
+
+func (m *MockTransactionRepository) GetByID(ctx context.Context, tenantID, id uuid.UUID) (*models.Transaction, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	tx, exists := m.transactions[id.String()]
+	if !exists {
+		return nil, nil
+	}
+	tx.Legs = m.legs[id.String()]
+	return tx, nil
+}
+
+func (m *MockTransactionRepository) List(ctx context.Context, tenantID uuid.UUID, from, to *time.Time) ([]*models.Transaction, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var result []*models.Transaction
+	for _, tx := range m.transactions {
+		if tx.TenantID == tenantID {
+			if from == nil || tx.CreatedAt.After(*from) || tx.CreatedAt.Equal(*from) {
+				if to == nil || tx.CreatedAt.Before(*to) || tx.CreatedAt.Equal(*to) {
+					tx.Legs = m.legs[tx.ID.String()]
+					result = append(result, tx)
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
+func (m *MockTransactionRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status models.TransactionStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if tx, exists := m.transactions[id.String()]; exists {
+		tx.Status = status
+	}
+	return nil
+}
+
+func (m *MockTransactionRepository) GetBalanceByUser(ctx context.Context, tenantID, userID uuid.UUID) (decimal.Decimal, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var balance decimal.Decimal
+	for _, legs := range m.legs {
+		for _, leg := range legs {
+			if leg.FromParty.UserID != nil && *leg.FromParty.UserID == userID {
+				switch leg.Direction {
+				case models.DirectionReceivable:
+					balance = balance.Add(leg.Amount)
+				case models.DirectionPayable:
+					balance = balance.Sub(leg.Amount)
+				case models.DirectionWaive:
+					balance = balance.Sub(leg.Amount)
+				}
+			}
+			if leg.ToParty.UserID != nil && *leg.ToParty.UserID == userID {
+				switch leg.Direction {
+				case models.DirectionReceivable:
+					balance = balance.Sub(leg.Amount)
+				case models.DirectionPayable:
+					balance = balance.Add(leg.Amount)
+				}
+			}
+		}
+	}
+	return balance, nil
+}
+
+func (m *MockTransactionRepository) Clear() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.transactions = make(map[string]*models.Transaction)
+	m.legs = make(map[string][]*models.Leg)
+}
+
+// Helper functions for creating test data
+func CreateTestTransaction(id, description string, txType models.TransactionType, status models.TransactionStatus) *models.Transaction {
+	return &models.Transaction{
+		ID:          uuid.MustParse(id),
+		TenantID:    uuid.MustParse("test-tenant"),
+		UserID:      uuid.MustParse("test-user"),
+		Type:        txType,
+		Description: description,
+		Status:      status,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
+		Legs:        []*models.Leg{},
+	}
+}
+
+func CreateTestLeg(id, txID string, direction models.Direction, amount decimal.Decimal) *models.Leg {
+	userID := uuid.MustParse("test-user")
+	return &models.Leg{
+		ID:            uuid.MustParse(id),
+		TransactionID: uuid.MustParse(txID),
+		FromParty: models.Party{
+			Type:   models.PartyTypeUser,
+			UserID: &userID,
+		},
+		ToParty: models.Party{
+			Type:   models.PartyTypeUser,
+			UserID: &userID,
+		},
+		Amount:    amount,
+		Currency:  "HKD",
+		Direction: direction,
+		Status:    models.TransactionStatusPending,
+		CreatedAt: time.Now(),
+	}
+}

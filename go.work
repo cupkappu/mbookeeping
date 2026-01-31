@@ -1,0 +1,9 @@
+go 1.25.6
+
+use (
+	./identity_service
+	./journal_service
+	./rate_service
+	./transaction_service
+	./social_service
+)

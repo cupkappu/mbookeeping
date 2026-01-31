@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/mbookeeping/social_service/internal/models"
-	"github.com/mbookeeping/social_service/internal/repository"
+	"social_service/internal/models"
+	"social_service/internal/repository"
 	"go.uber.org/zap"
 )
 

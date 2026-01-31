@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/mbookeeping/social_service/internal/models"
-	"github.com/mbookeeping/social_service/internal/repository"
+	"social_service/internal/models"
+	"social_service/internal/repository"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
