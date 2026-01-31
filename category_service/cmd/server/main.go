@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/google/uuid"
 	"github.com/mbookeeping/category_service/internal/api/rest"
 	"github.com/mbookeeping/category_service/internal/config"
 	"github.com/mbookeeping/category_service/internal/repository"
@@ -50,6 +52,28 @@ func main() {
 
 	restHandler := rest.NewHandler(categorySvc, logger)
 	router := chi.NewMux()
+
+	// Add middleware for tenant and user context
+	router.Use(middleware.RequestID)
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tenantIDStr := r.Header.Get("X-Tenant-ID")
+			userIDStr := r.Header.Get("X-User-ID")
+
+			var tenantID, userID uuid.UUID
+			if tenantIDStr != "" {
+				tenantID = uuid.MustParse(tenantIDStr)
+			}
+			if userIDStr != "" {
+				userID = uuid.MustParse(userIDStr)
+			}
+
+			ctx := context.WithValue(r.Context(), "tenant_id", tenantID)
+			ctx = context.WithValue(ctx, "user_id", userID)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	})
+
 	restHandler.RegisterRoutes(router)
 
 	httpAddr := fmt.Sprintf("%s:%d", cfg.App.Host, cfg.App.HTTPPort)
