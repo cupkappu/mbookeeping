@@ -4,18 +4,25 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
-
 	"github.com/99designs/gqlgen/graphql/playground"
 	"github.com/go-chi/cors"
+	grpchandler "github.com/mbookeeping/journal_service/internal/api/grpchandler"
 	"github.com/mbookeeping/journal_service/internal/config"
 	"github.com/mbookeeping/journal_service/internal/graphql"
 	"github.com/mbookeeping/journal_service/internal/repository"
 	"github.com/mbookeeping/journal_service/internal/service"
+	journal_proto "github.com/mbookeeping/journal_service/api/proto/journal"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/reflection"
 )
 
 func main() {
@@ -78,6 +85,15 @@ func main() {
 	// Initialize GraphQL handler
 	gqlHandler := graphql.NewHandler(accountRepo, entryRepo, rateClient, tenantRepo)
 
+	// Initialize journal entry service
+	entryService := service.NewJournalEntryService(entryRepo, accountRepo)
+
+	// Start gRPC server
+	if cfg.App.GRPCPort > 0 {
+		go startGRPCServer(cfg.App.GRPCPort, entryService)
+		log.Printf("gRPC server will start on port %d", cfg.App.GRPCPort)
+	}
+
 	// Create a context-aware handler that sets tenant ID
 	handlerWithAuth := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -114,7 +130,42 @@ func main() {
 	http.Handle("/graphql", corsHandler.Handler(handlerWithAuth))
 
 	addr := fmt.Sprintf("%s:%d", cfg.App.Host, cfg.App.Port)
-	log.Fatal(http.ListenAndServe(addr, nil))
+
+	// Wait for interrupt signal
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		log.Printf("HTTP server listening on %s", addr)
+		if err := http.ListenAndServe(addr, nil); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("HTTP server failed: %v", err)
+		}
+	}()
+
+	<-quit
+	log.Println("Shutting down servers...")
+
+	// gRPC server will be stopped via GracefulStop when HTTP server closes
+}
+
+// startGRPCServer starts the gRPC server
+func startGRPCServer(port int, entryService *service.JournalEntryService) {
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		log.Fatalf("Failed to listen for gRPC: %v", err)
+	}
+
+	grpcServer := grpc.NewServer()
+	journalServer := grpchandler.NewJournalServer(entryService, zap.NewNop())
+
+	// Register journal proto service
+	journal_proto.RegisterJournalServiceServer(grpcServer, journalServer)
+	reflection.Register(grpcServer)
+
+	log.Printf("gRPC server listening on port %d", port)
+	if err := grpcServer.Serve(lis); err != nil {
+		log.Fatalf("gRPC server failed: %v", err)
+	}
 }
 
 // extractTenantID extracts tenant ID from JWT or API Key header

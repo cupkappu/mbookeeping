@@ -16,9 +16,10 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Host string `yaml:"host"`
-	Port int    `yaml:"port"`
-	Env  string `yaml:"env"`
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	GRPCPort int    `yaml:"grpc_port"`
+	Env      string `yaml:"env"`
 }
 
 type ClickHouseConfig struct {

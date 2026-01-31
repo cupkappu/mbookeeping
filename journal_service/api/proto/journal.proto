@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package journal;
+
+option go_package = "journal_service/api/proto/journal;journal";
+
+import "google/protobuf/timestamp.proto";
+
+// JournalService provides journal entry operations via gRPC
+service JournalService {
+    // CreateJournalEntry creates a new journal entry
+    rpc CreateJournalEntry(CreateJournalEntryRequest) returns (CreateJournalEntryResponse);
+
+    // GetJournalEntry retrieves a journal entry by ID
+    rpc GetJournalEntry(GetJournalEntryRequest) returns (GetJournalEntryResponse);
+
+    // ListJournalEntries lists journal entries with optional filters
+    rpc ListJournalEntries(ListJournalEntriesRequest) returns (ListJournalEntriesResponse);
+
+    // PostJournalEntry posts a draft journal entry
+    rpc PostJournalEntry(PostJournalEntryRequest) returns (PostJournalEntryResponse);
+
+    // GetTrialBalance returns the trial balance for a tenant
+    rpc GetTrialBalance(GetTrialBalanceRequest) returns (GetTrialBalanceResponse);
+}
+
+message JournalLineProto {
+    string id = 1;
+    string entry_id = 2;
+    string account_id = 3;
+    string direction = 4;  // DEBIT or CREDIT
+    string amount = 5;
+    string currency = 6;
+    google.protobuf.Timestamp created_at = 7;
+}
+
+message JournalEntryProto {
+    string id = 1;
+    string tenant_id = 2;
+    google.protobuf.Timestamp date = 3;
+    string description = 4;
+    string status = 5;  // DRAFT, POSTED, VOIDED
+    repeated JournalLineProto lines = 6;
+    string dr_total = 7;
+    string cr_total = 8;
+    google.protobuf.Timestamp created_at = 9;
+    google.protobuf.Timestamp updated_at = 10;
+}
+
+message CreateJournalLineInputProto {
+    string account_id = 1;
+    string direction = 2;  // DEBIT or CREDIT
+    string amount = 3;
+    string currency = 4;
+}
+
+message CreateJournalEntryRequest {
+    string tenant_id = 1;
+    google.protobuf.Timestamp date = 2;
+    string description = 3;
+    repeated CreateJournalLineInputProto lines = 4;
+}
+
+message CreateJournalEntryResponse {
+    JournalEntryProto entry = 1;
+    string error_message = 2;
+}
+
+message GetJournalEntryRequest {
+    string tenant_id = 1;
+    string entry_id = 2;
+}
+
+message GetJournalEntryResponse {
+    JournalEntryProto entry = 1;
+    bool found = 2;
+    string error_message = 3;
+}
+
+message ListJournalEntriesRequest {
+    string tenant_id = 1;
+    string status = 2;  // Optional filter by status
+    google.protobuf.Timestamp start_date = 3;
+    google.protobuf.Timestamp end_date = 4;
+    int32 limit = 5;
+    int32 offset = 6;
+}
+
+message ListJournalEntriesResponse {
+    repeated JournalEntryProto entries = 1;
+    int32 total_count = 2;
+}
+
+message PostJournalEntryRequest {
+    string tenant_id = 1;
+    string entry_id = 2;
+}
+
+message PostJournalEntryResponse {
+    JournalEntryProto entry = 1;
+    string error_message = 2;
+}
+
+message GetTrialBalanceRequest {
+    string tenant_id = 1;
+    google.protobuf.Timestamp as_of_date = 2;
+}
+
+message TrialBalanceItemProto {
+    string account_id = 1;
+    string account_code = 2;
+    string account_name = 3;
+    string account_type = 4;  // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+    string dr_balance = 5;
+    string cr_balance = 6;
+    string net_balance = 7;
+}
+
+message GetTrialBalanceResponse {
+    repeated TrialBalanceItemProto items = 1;
+    string error_message = 2;
+}
