@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package identity;
+
+option go_package = "identity_service/api/proto/identity;identity";
+
+import "google/protobuf/timestamp.proto";
+
+// IdentityService provides user authentication and token validation
+service IdentityService {
+    // Register creates a new user account
+    rpc Register(RegisterRequest) returns (RegisterResponse);
+
+    // Login authenticates a user and returns a JWT token
+    rpc Login(LoginRequest) returns (LoginResponse);
+
+    // ValidateToken validates a JWT token and returns user info
+    rpc ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse);
+
+    // GetUserByID retrieves a user by their ID
+    rpc GetUserByID(GetUserByIDRequest) returns (GetUserByIDResponse);
+
+    // GetUserByEmail retrieves a user by their email
+    rpc GetUserByEmail(GetUserByEmailRequest) returns (GetUserByEmailResponse);
+}
+
+message User {
+    string id = 1;
+    string tenant_id = 2;
+    string email = 3;
+    string status = 4;
+    google.protobuf.Timestamp created_at = 5;
+    google.protobuf.Timestamp updated_at = 6;
+}
+
+message RegisterRequest {
+    string email = 1;
+    string password = 2;
+    string tenant_name = 3;  // Optional: if not provided, will use email as tenant name
+}
+
+message RegisterResponse {
+    User user = 1;
+    string token = 2;
+}
+
+message LoginRequest {
+    string email = 1;
+    string password = 2;
+}
+
+message LoginResponse {
+    User user = 1;
+    string token = 2;
+}
+
+message ValidateTokenRequest {
+    string token = 1;
+}
+
+message ValidateTokenResponse {
+    bool valid = 1;
+    User user = 2;
+    string error_message = 3;
+}
+
+message GetUserByIDRequest {
+    string user_id = 1;
+}
+
+message GetUserByIDResponse {
+    User user = 1;
+    bool found = 2;
+}
+
+message GetUserByEmailRequest {
+    string email = 1;
+}
+
+message GetUserByEmailResponse {
+    User user = 1;
+    bool found = 2;
+}
