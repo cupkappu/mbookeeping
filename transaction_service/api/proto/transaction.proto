@@ -1,0 +1,272 @@
+syntax = "proto3";
+
+package transaction;
+
+option go_package = "transaction_service/api/proto/transaction;transaction";
+
+import "google/protobuf/timestamp.proto";
+
+// TransactionService handles transaction operations
+service TransactionService {
+  // Create a new transaction
+  rpc CreateTransaction(CreateTransactionRequest) returns (CreateTransactionResponse);
+
+  // Get a transaction by ID
+  rpc GetTransaction(GetTransactionRequest) returns (GetTransactionResponse);
+
+  // List transactions with filters
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
+
+  // Complete a pending transaction
+  rpc CompleteTransaction(CompleteTransactionRequest) returns (CompleteTransactionResponse);
+
+  // Cancel a pending transaction
+  rpc CancelTransaction(CancelTransactionRequest) returns (CancelTransactionResponse);
+
+  // Get balance for a user
+  rpc GetUserBalance(GetUserBalanceRequest) returns (GetUserBalanceResponse);
+
+  // Create expense transaction
+  rpc CreateExpense(CreateExpenseRequest) returns (CreateExpenseResponse);
+
+  // Create income transaction
+  rpc CreateIncome(CreateIncomeRequest) returns (CreateIncomeResponse);
+
+  // Create transfer transaction
+  rpc CreateTransfer(CreateTransferRequest) returns (CreateTransferResponse);
+
+  // Create AA split transaction
+  rpc CreateAASplit(CreateAASplitRequest) returns (CreateAASplitResponse);
+
+  // Create repayment transaction
+  rpc CreateRepayment(CreateRepaymentRequest) returns (CreateRepaymentResponse);
+}
+
+// Transaction types - unique enum values
+enum TransactionType {
+  TX_TYPE_UNSPECIFIED = 0;
+  TX_TYPE_EXPENSE = 1;
+  TX_TYPE_INCOME = 2;
+  TX_TYPE_TRANSFER = 3;
+  TX_TYPE_AA_SPLIT = 4;
+  TX_TYPE_EXCHANGE = 5;
+  TX_TYPE_REPAYMENT = 6;
+}
+
+enum TransactionStatus {
+  TX_STATUS_UNSPECIFIED = 0;
+  TX_STATUS_PENDING = 1;
+  TX_STATUS_COMPLETED = 2;
+  TX_STATUS_CANCELLED = 3;
+}
+
+enum Direction {
+  DIR_UNSPECIFIED = 0;
+  DIR_EXPENSE = 1;
+  DIR_INCOME = 2;
+  DIR_RECEIVABLE = 3;
+  DIR_PAYABLE = 4;
+  DIR_WAIVE = 5;
+}
+
+enum PartyType {
+  PARTY_TYPE_UNSPECIFIED = 0;
+  PARTY_TYPE_USER = 1;
+  PARTY_TYPE_EXTERNAL = 2;
+}
+
+message Party {
+  PartyType type = 1;
+  string user_id = 2;
+  string name = 3;
+}
+
+message Leg {
+  string id = 1;
+  string transaction_id = 2;
+  Party from_party = 3;
+  Party to_party = 4;
+  string amount = 5;
+  string currency = 6;
+  Direction direction = 7;
+  TransactionStatus status = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message Transaction {
+  string id = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+  TransactionType type = 4;
+  string description = 5;
+  TransactionStatus status = 6;
+  string metadata = 7;
+  repeated Leg legs = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+// CreateTransaction
+message CreateTransactionRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  TransactionType type = 3;
+  string description = 4;
+  string currency = 5;
+  repeated CreateLegInputProto legs = 6;
+  string metadata = 7;
+}
+
+message CreateLegInputProto {
+  PartyType from_party_type = 1;
+  string from_party_user_id = 2;
+  string from_party_name = 3;
+  PartyType to_party_type = 4;
+  string to_party_user_id = 5;
+  string to_party_name = 6;
+  string amount = 7;
+  Direction direction = 8;
+}
+
+message CreateTransactionResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// GetTransaction
+message GetTransactionRequest {
+  string tenant_id = 1;
+  string transaction_id = 2;
+}
+
+message GetTransactionResponse {
+  Transaction transaction = 1;
+  bool found = 2;
+  string error_message = 3;
+}
+
+// ListTransactions
+message ListTransactionsRequest {
+  string tenant_id = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+}
+
+message ListTransactionsResponse {
+  repeated Transaction transactions = 1;
+  int32 total_count = 2;
+  string error_message = 3;
+}
+
+// CompleteTransaction
+message CompleteTransactionRequest {
+  string tenant_id = 1;
+  string transaction_id = 2;
+}
+
+message CompleteTransactionResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// CancelTransaction
+message CancelTransactionRequest {
+  string tenant_id = 1;
+  string transaction_id = 2;
+}
+
+message CancelTransactionResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// GetUserBalance
+message GetUserBalanceRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+}
+
+message GetUserBalanceResponse {
+  string balance = 1;
+  string error_message = 2;
+}
+
+// CreateExpense
+message CreateExpenseRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string description = 3;
+  string amount = 4;
+  string currency = 5;
+  string to_external = 6;
+}
+
+message CreateExpenseResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// CreateIncome
+message CreateIncomeRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string description = 3;
+  string amount = 4;
+  string currency = 5;
+  string from_external = 6;
+}
+
+message CreateIncomeResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// CreateTransfer
+message CreateTransferRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string description = 3;
+  string amount = 4;
+  string currency = 5;
+  string from_user_id = 6;
+  string to_user_id = 7;
+}
+
+message CreateTransferResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// CreateAASplit
+message CreateAASplitRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string description = 3;
+  string total_amount = 4;
+  string currency = 5;
+  string payer_user_id = 6;
+  repeated string split_user_ids = 7;
+  string split_amount = 8;
+}
+
+message CreateAASplitResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}
+
+// CreateRepayment
+message CreateRepaymentRequest {
+  string tenant_id = 1;
+  string user_id = 2;
+  string description = 3;
+  string amount = 4;
+  string currency = 5;
+  string from_user_id = 6;
+  string to_user_id = 7;
+  string waive_amount = 8;
+}
+
+message CreateRepaymentResponse {
+  Transaction transaction = 1;
+  string error_message = 2;
+}

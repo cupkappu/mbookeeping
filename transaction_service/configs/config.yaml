@@ -1,0 +1,27 @@
+# Transaction Service Configuration
+app:
+  http_port: 8083
+  grpc_port: 50053
+
+# PostgreSQL Configuration (shared instance + table prefix isolation)
+database:
+  host: "localhost"
+  port: 5433
+  username: "postgres"
+  password: "postgres"
+  name: "mbookeeping"
+  table_prefix: "trans_"
+  sslmode: "disable"
+
+# Journal Service gRPC Connection
+journal:
+  grpc_addr: "localhost:50052"
+
+# Rate Service gRPC Connection
+rate:
+  grpc_addr: "localhost:50051"
+
+# Logging
+logging:
+  level: "info"
+  format: "json"
