@@ -7,9 +7,11 @@ interface AuthStore {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => void;
+  fetchProfile: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthStore>()(
@@ -18,25 +20,40 @@ export const useAuthStore = create<AuthStore>()(
       user: null,
       token: null,
       isAuthenticated: false,
+      loading: false,
 
       login: async (email: string, password: string) => {
-        const response = await authApi.login(email, password);
-        localStorage.setItem('token', response.token);
-        set({
-          user: response.user,
-          token: response.token,
-          isAuthenticated: true,
-        });
+        set({ loading: true });
+        try {
+          const response = await authApi.login(email, password);
+          localStorage.setItem('token', response.token);
+          set({
+            user: response.user,
+            token: response.token,
+            isAuthenticated: true,
+            loading: false,
+          });
+        } catch {
+          set({ loading: false });
+          throw new Error('Login failed');
+        }
       },
 
       register: async (email: string, password: string, name: string) => {
-        const response = await authApi.register(email, password, name);
-        localStorage.setItem('token', response.token);
-        set({
-          user: response.user,
-          token: response.token,
-          isAuthenticated: true,
-        });
+        set({ loading: true });
+        try {
+          const response = await authApi.register(email, password, name);
+          localStorage.setItem('token', response.token);
+          set({
+            user: response.user,
+            token: response.token,
+            isAuthenticated: true,
+            loading: false,
+          });
+        } catch {
+          set({ loading: false });
+          throw new Error('Registration failed');
+        }
       },
 
       logout: () => {
@@ -47,9 +64,30 @@ export const useAuthStore = create<AuthStore>()(
           isAuthenticated: false,
         });
       },
+
+      fetchProfile: async () => {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+
+        try {
+          const user = await authApi.getProfile();
+          set({ user });
+        } catch {
+          localStorage.removeItem('token');
+          set({
+            user: null,
+            token: null,
+            isAuthenticated: false,
+          });
+        }
+      },
     }),
     {
       name: 'auth-storage',
+      partialize: (state) => ({
+        token: state.token,
+        isAuthenticated: state.isAuthenticated,
+      }),
     }
   )
 );

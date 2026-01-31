@@ -1,23 +1,51 @@
 import axios from 'axios';
 import type { Transaction, Category, SummaryReport, AAReport } from '@/types';
+import { message } from 'antd';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
 const api = axios.create({
   baseURL: API_BASE,
   headers: {
     'Content-Type': 'application/json',
   },
+  timeout: 30000,
 });
 
 // Add auth token to requests
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+api.interceptors.request.use(
+  (config) => {
+    if (typeof window !== 'undefined') {
+      const token = localStorage.getItem('token');
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Response interceptor for error handling
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (typeof window !== 'undefined') {
+      if (error.response?.status === 401) {
+        localStorage.removeItem('token');
+        message.error('Session expired. Please login again.');
+        window.location.href = '/login';
+      } else if (error.code === 'ECONNABORTED') {
+        message.error('Request timeout. Please try again.');
+      } else if (!error.response) {
+        message.error('Network error. Please check your connection.');
+      } else {
+        message.error(error.response?.data?.error || 'An error occurred');
+      }
+    }
+    return Promise.reject(error);
   }
-  return config;
-});
+);
 
 // Transaction API
 export const transactionApi = {
@@ -107,6 +135,16 @@ export const authApi = {
 
   getProfile: async () => {
     const { data } = await api.get('/api/auth/profile');
+    return data;
+  },
+
+  updateProfile: async (profile: { name: string; email: string }) => {
+    const { data } = await api.put('/api/auth/profile', profile);
+    return data;
+  },
+
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    const { data } = await api.post('/api/auth/change-password', { current_password: currentPassword, new_password: newPassword });
     return data;
   },
 };
