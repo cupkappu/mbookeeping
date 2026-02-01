@@ -1,6 +1,6 @@
 'use client';
 
-import { Card, Row, Col, Statistic, Typography, Table, Tag, Space, Button, Skeleton } from 'antd';
+import { Card, Row, Col, Statistic, Typography, Table, Tag, Button, Skeleton } from 'antd';
 import {
   ArrowUpOutlined,
   ArrowDownOutlined,
@@ -10,8 +10,9 @@ import {
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
-import { transactionApi } from '@/lib/api';
+import { transactionApi, reportApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
+import { CategoryPieChart } from '@/components/charts/CategoryPieChart';
 
 const { Title, Text } = Typography;
 
@@ -27,12 +28,20 @@ interface Transaction {
   };
 }
 
+interface CategorySummary {
+  category: string;
+  amount: number;
+  type: string;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState({ total: 0, income: 0, expense: 0, pending: 0 });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [categoryData, setCategoryData] = useState<CategorySummary[]>([]);
+  const [currency, setCurrency] = useState('HKD');
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -51,7 +60,36 @@ export default function DashboardPage() {
 
         // Fetch recent transactions
         const txData = await transactionApi.list({ page: 1, page_size: 5 });
-        setTransactions(txData.transactions || []);
+        const txList = txData.transactions || [];
+        setTransactions(txList);
+
+        // Set currency from first transaction or default to HKD
+        if (txList.length > 0 && txList[0].currency) {
+          setCurrency(txList[0].currency);
+        }
+
+        // Fetch category summary for pie chart
+        try {
+          const categoryResponse = await reportApi.getByCategory('month', 'EXPENSE');
+          const categories = categoryResponse.by_category || [];
+          setCategoryData(categories);
+        } catch (catError) {
+          console.error('Failed to fetch category data:', catError);
+          // Use transactions to build category data as fallback
+          const categoryMap = new Map<string, number>();
+          txList.forEach((tx: Transaction) => {
+            if (tx.type === 'EXPENSE') {
+              const catName = tx.category?.name || 'Other';
+              categoryMap.set(catName, (categoryMap.get(catName) || 0) + tx.amount);
+            }
+          });
+          const fallbackData: CategorySummary[] = Array.from(categoryMap.entries()).map(([category, amount]) => ({
+            category,
+            amount,
+            type: 'EXPENSE',
+          }));
+          setCategoryData(fallbackData);
+        }
       } catch (error) {
         console.error('Failed to fetch dashboard data:', error);
       } finally {
@@ -86,7 +124,7 @@ export default function DashboardPage() {
       key: 'amount',
       render: (amount: number, record: Transaction) => (
         <Text type={record.type === 'INCOME' ? 'success' : record.type === 'EXPENSE' ? 'danger' : undefined}>
-          {record.type === 'INCOME' ? '+' : record.type === 'EXPENSE' ? '-' : ''}{amount} HKD
+          {record.type === 'INCOME' ? '+' : record.type === 'EXPENSE' ? '-' : ''}{amount} {record.currency || currency}
         </Text>
       ),
     },
@@ -113,7 +151,7 @@ export default function DashboardPage() {
                   value={balance.total}
                   precision={2}
                   prefix={<DollarOutlined />}
-                  suffix="HKD"
+                  suffix={currency}
                 />
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   <ArrowUpOutlined style={{ color: '#52c41a' }} /> From last month
@@ -128,13 +166,13 @@ export default function DashboardPage() {
               <Skeleton active paragraph={false} />
             ) : (
               <Statistic
-                title="Monthly Income"
-                value={balance.income}
-                precision={2}
-                prefix={<ArrowUpOutlined style={{ color: '#52c41a' }} />}
-                suffix="HKD"
-                valueStyle={{ color: '#3f8600' }}
-              />
+                  title="Monthly Income"
+                  value={balance.income}
+                  precision={2}
+                  prefix={<ArrowUpOutlined style={{ color: '#52c41a' }} />}
+                  suffix={currency}
+                  valueStyle={{ color: '#3f8600' }}
+                />
             )}
           </Card>
         </Col>
@@ -144,13 +182,13 @@ export default function DashboardPage() {
               <Skeleton active paragraph={false} />
             ) : (
               <Statistic
-                title="Monthly Expense"
-                value={balance.expense}
-                precision={2}
-                prefix={<ArrowDownOutlined style={{ color: '#cf1322' }} />}
-                suffix="HKD"
-                valueStyle={{ color: '#cf1322' }}
-              />
+                  title="Monthly Expense"
+                  value={balance.expense}
+                  precision={2}
+                  prefix={<ArrowDownOutlined style={{ color: '#cf1322' }} />}
+                  suffix={currency}
+                  valueStyle={{ color: '#cf1322' }}
+                />
             )}
           </Card>
         </Col>
@@ -160,12 +198,12 @@ export default function DashboardPage() {
               <Skeleton active paragraph={false} />
             ) : (
               <Statistic
-                title="Pending Debts"
-                value={balance.pending}
-                precision={2}
-                prefix={<DollarOutlined />}
-                suffix="HKD"
-              />
+                  title="Pending Debts"
+                  value={balance.pending}
+                  precision={2}
+                  prefix={<DollarOutlined />}
+                  suffix={currency}
+                />
             )}
           </Card>
         </Col>
@@ -190,15 +228,7 @@ export default function DashboardPage() {
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="Expense by Category">
-            {loading ? (
-              <Skeleton active paragraph={{ rows: 5 }} />
-            ) : (
-              <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                <Text type="secondary">No category data available</Text>
-              </Space>
-            )}
-          </Card>
+          <CategoryPieChart data={categoryData} loading={loading} title="Expense by Category" />
         </Col>
       </Row>
     </div>

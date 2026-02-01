@@ -2,8 +2,10 @@
 
 import { Card, Table, Button, Tag, Space, Modal, Form, Input, Select, InputNumber, DatePicker, Typography, message } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import dayjs from 'dayjs';
+import { transactionApi, categoryApi } from '@/lib/api';
+import type { Transaction, Category } from '@/types';
 
 const { Title } = Typography;
 const { Option } = Select;
@@ -13,6 +15,7 @@ interface TransactionItem {
   id: string;
   type: string;
   category: string;
+  category_id?: string;
   amount: number;
   currency: string;
   date: string;
@@ -20,29 +23,108 @@ interface TransactionItem {
   status: string;
 }
 
-const mockTransactions: TransactionItem[] = [
-  { key: '1', id: 'tx-001', type: 'EXPENSE', category: '餐饮', amount: 50, currency: 'HKD', date: '2024-01-30', description: '午餐', status: 'COMPLETED' },
-  { key: '2', id: 'tx-002', type: 'INCOME', category: '工资', amount: 15000, currency: 'HKD', date: '2024-01-28', description: '月薪', status: 'COMPLETED' },
-  { key: '3', id: 'tx-003', type: 'EXPENSE', category: '交通', amount: 30, currency: 'HKD', date: '2024-01-27', description: '地铁', status: 'COMPLETED' },
-  { key: '4', id: 'tx-004', type: 'EXPENSE', category: '购物', amount: 200, currency: 'HKD', date: '2024-01-25', description: '超市', status: 'COMPLETED' },
-  { key: '5', id: 'tx-005', type: 'AA_SPLIT', category: '娱乐', amount: 100, currency: 'HKD', date: '2024-01-24', description: '电影票', status: 'PENDING' },
-];
-
-const categories = [
-  { value: 'food', label: '餐饮' },
-  { value: 'transport', label: '交通' },
-  { value: 'shopping', label: '购物' },
-  { value: 'entertainment', label: '娱乐' },
-  { value: 'salary', label: '工资' },
-  { value: 'investment', label: '投资收益' },
-];
-
-import type { ColumnsType } from 'antd/es/table';
-
 export default function TransactionsPage() {
-  const [transactions, setTransactions] = useState(mockTransactions);
+  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const [currency, setCurrency] = useState('HKD');
   const [form] = Form.useForm();
+
+  // Fetch transactions and categories on mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const txResponse = await transactionApi.list({ page: 1, page_size: 100 });
+        const txList = txResponse.transactions || txResponse.data || [];
+        setTransactions(txList.map((tx: Transaction) => ({
+          key: tx.id,
+          id: tx.id,
+          type: tx.type,
+          category: '',
+          category_id: tx.category_id,
+          amount: tx.amount,
+          currency: tx.currency,
+          date: tx.created_at.split('T')[0],
+          description: tx.description,
+          status: tx.status,
+        })));
+        // Set currency from first transaction
+        if (txList.length > 0 && txList[0].currency) {
+          setCurrency(txList[0].currency);
+        }
+      } catch (error) {
+        console.error('Failed to fetch transactions:', error);
+        message.error('Failed to load transactions');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    const fetchCategories = async () => {
+      try {
+        const response = await categoryApi.list();
+        const catList = response.categories || response.data || [];
+        setCategories(catList);
+      } catch (error) {
+        console.error('Failed to fetch categories:', error);
+      }
+    };
+
+    fetchData();
+    fetchCategories();
+  }, []);
+
+  const handleDelete = async (id: string) => {
+    try {
+      await transactionApi.delete(id);
+      setTransactions(transactions.filter(t => t.key !== id));
+      message.success('Transaction deleted');
+    } catch (error) {
+      console.error('Failed to delete transaction:', error);
+      message.error('Failed to delete transaction');
+    }
+  };
+
+  const handleSubmit = async (values: Record<string, unknown>) => {
+    try {
+      setSubmitLoading(true);
+      const category = categories.find(c => c.id === values.category);
+      const txData = {
+        type: values.type,
+        description: values.description,
+        amount: values.amount,
+        category_id: values.category,
+        currency: currency,
+      };
+      
+      const response = await transactionApi.create(txData);
+      const newTx: TransactionItem = {
+        key: response.id || `tx-${Date.now()}`,
+        id: response.id || `tx-${Date.now()}`,
+        type: values.type as string,
+        category: category?.name || '',
+        category_id: values.category as string,
+        amount: values.amount as number,
+        currency: currency,
+        date: (values.date as dayjs.Dayjs).format('YYYY-MM-DD'),
+        description: values.description as string,
+        status: 'COMPLETED',
+      };
+      
+      setTransactions([newTx, ...transactions]);
+      setModalOpen(false);
+      form.resetFields();
+      message.success('Transaction created');
+    } catch (error) {
+      console.error('Failed to create transaction:', error);
+      message.error('Failed to create transaction');
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
 
   const columns: ColumnsType<TransactionItem> = [
     {
@@ -60,7 +142,7 @@ export default function TransactionsPage() {
       title: 'Category',
       dataIndex: 'category',
       key: 'category',
-      render: (category: string) => <Tag>{category}</Tag>,
+      render: (category: string) => category ? <Tag>{category}</Tag> : '-',
     },
     {
       title: 'Amount',
@@ -85,37 +167,19 @@ export default function TransactionsPage() {
     {
       title: 'Actions',
       key: 'actions',
-      render: (_: unknown, record: { key: string }) => (
+      render: (_: unknown, record: TransactionItem) => (
         <Space>
           <Button type="text" icon={<EditOutlined />} size="small" />
-          <Button type="text" danger icon={<DeleteOutlined />} size="small" onClick={() => handleDelete(record.key)} />
+          <Button type="text" danger icon={<DeleteOutlined />} size="small" onClick={() => handleDelete(record.id)} />
         </Space>
       ),
     },
   ];
 
-  const handleDelete = (key: string) => {
-    setTransactions(transactions.filter(t => t.key !== key));
-    message.success('Transaction deleted');
-  };
-
-  const handleSubmit = async (values: Record<string, unknown>) => {
-    const newTransaction = {
-      key: `tx-${Date.now()}`,
-      id: `tx-${Date.now()}`,
-      type: values.type as string,
-      category: values.category as string,
-      amount: values.amount as number,
-      currency: 'HKD',
-      date: (values.date as dayjs.Dayjs).format('YYYY-MM-DD'),
-      description: values.description as string,
-      status: 'COMPLETED',
-    };
-    setTransactions([newTransaction, ...transactions]);
-    setModalOpen(false);
-    form.resetFields();
-    message.success('Transaction created');
-  };
+  const categoryOptions = categories.map(cat => ({
+    value: cat.id,
+    label: cat.name,
+  }));
 
   return (
     <div>
@@ -127,7 +191,14 @@ export default function TransactionsPage() {
       </div>
 
       <Card>
-        <Table columns={columns} dataSource={transactions} pagination={{ pageSize: 10 }} />
+        <Table
+          columns={columns}
+          dataSource={transactions}
+          loading={loading}
+          pagination={{ pageSize: 10 }}
+          rowKey="id"
+          locale={{ emptyText: 'No transactions yet' }}
+        />
       </Card>
 
       <Modal
@@ -147,11 +218,11 @@ export default function TransactionsPage() {
           </Form.Item>
 
           <Form.Item name="category" label="Category" rules={[{ required: true }]}>
-            <Select placeholder="Select category" options={categories} />
+            <Select placeholder="Select category" options={categoryOptions} />
           </Form.Item>
 
           <Form.Item name="amount" label="Amount" rules={[{ required: true }]}>
-            <InputNumber min={0} precision={2} style={{ width: '100%' }} prefix="HKD" />
+            <InputNumber min={0} precision={2} style={{ width: '100%' }} prefix={currency} />
           </Form.Item>
 
           <Form.Item name="date" label="Date" rules={[{ required: true }]}>
@@ -164,10 +235,12 @@ export default function TransactionsPage() {
 
           <Form.Item style={{ marginBottom: 0, textAlign: 'right' }}>
             <Button onClick={() => setModalOpen(false)} style={{ marginRight: 8 }}>Cancel</Button>
-            <Button type="primary" htmlType="submit">Submit</Button>
+            <Button type="primary" htmlType="submit" loading={submitLoading}>Submit</Button>
           </Form.Item>
         </Form>
       </Modal>
     </div>
   );
 }
+
+import type { ColumnsType } from 'antd/es/table';

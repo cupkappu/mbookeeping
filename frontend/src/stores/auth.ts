@@ -33,9 +33,10 @@ export const useAuthStore = create<AuthStore>()(
             isAuthenticated: true,
             loading: false,
           });
-        } catch {
+        } catch (error) {
           set({ loading: false });
-          throw new Error('Login failed');
+          const errorMessage = error instanceof Error ? error.message : 'Login failed';
+          throw new Error(errorMessage);
         }
       },
 
@@ -45,9 +46,10 @@ export const useAuthStore = create<AuthStore>()(
           const response = await authApi.register(email, password);
           // Registration returns user info but not token, so don't auto-login
           set({ loading: false });
-        } catch {
+        } catch (error) {
           set({ loading: false });
-          throw new Error('Registration failed');
+          const errorMessage = error instanceof Error ? error.message : 'Registration failed';
+          throw new Error(errorMessage);
         }
       },
 
