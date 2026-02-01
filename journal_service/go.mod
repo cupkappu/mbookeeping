@@ -41,4 +41,4 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260122232226-8e98ce8d340d // indirect
 )
 
-replace rate_service => ./rate_service
+replace rate_service => ../rate_service
