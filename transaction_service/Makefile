@@ -1,4 +1,4 @@
-.PHONY: run test test-e2e build lint init
+.PHONY: run test test-integration test-e2e build lint init
 
 # Build binary
 build:
@@ -12,9 +12,12 @@ run: build
 test:
 	go test ./... -v -cover
 
+test-integration:
+	go test ./... -v -cover
+
 # Run E2E tests (requires PostgreSQL)
 test-e2e:
-	go test ./tests/e2e/... -v
+	DB_HOST=localhost DB_PORT=5433 go test ./tests/e2e/... -v
 
 # Run linter
 lint:

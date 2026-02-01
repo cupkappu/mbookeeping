@@ -1,6 +1,6 @@
 # Identity Service Makefile
 
-.PHONY: build run test test-e2e migrate clean deps proto
+.PHONY: build run test test-integration test-e2e migrate clean deps proto
 
 # Build the server
 build:
@@ -26,6 +26,13 @@ migrate:
 # Run unit tests
 test:
 	go test ./... -v -short -cover
+
+test-integration:
+	go test ./... -v -cover
+
+# Run E2E tests (requires server running on localhost:8082 and :50052)
+test-e2e:
+	go test -tags=e2e ./tests/e2e/... -v
 
 # Run all tests
 test-all:

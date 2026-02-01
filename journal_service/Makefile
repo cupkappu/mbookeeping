@@ -1,4 +1,4 @@
-.PHONY: init deps test lint run build migrate e2e test-e2e run-test-server
+.PHONY: init deps test test-integration lint run build migrate e2e test-e2e run-test-server
 
 init:
 	go mod tidy
@@ -10,7 +10,10 @@ deps:
 	go get github.com/99designs/gqlgen@latest
 
 test:
-	go test ./... -v -cover
+	APP_PORT=8081 CLICKHOUSE_HOST=localhost CLICKHOUSE_PASSWORD=test go test ./... -v -cover
+
+test-integration:
+	APP_PORT=8081 CLICKHOUSE_HOST=localhost CLICKHOUSE_PASSWORD=test go test ./tests/integration/... -v -cover
 
 lint:
 	golangci-lint run ./...
@@ -30,7 +33,7 @@ e2e: test-e2e
 test-e2e:
 	@echo "Running E2E tests..."
 	@clickhouse-client --query "CREATE DATABASE IF NOT EXISTS journal_service_test" 2>/dev/null || true
-	go test ./tests/e2e/... -v -cover
+	APP_PORT=8081 CLICKHOUSE_HOST=localhost CLICKHOUSE_PASSWORD=test go test ./tests/e2e/... -v -cover
 
 run-test-server:
 	@echo "Starting test server..."

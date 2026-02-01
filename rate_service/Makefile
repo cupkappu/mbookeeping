@@ -1,6 +1,6 @@
 # Rate Service Makefile
 
-.PHONY: build run test test-e2e test-e2e-rest test-e2e-grpc test-e2e-all test-e2e-graph test-e2e-cache clean deps proto
+.PHONY: build run test test-integration test-e2e test-e2e-rest test-e2e-grpc test-e2e-all test-e2e-graph test-e2e-cache clean deps proto
 
 # Build the server
 build:
@@ -25,6 +25,9 @@ proto:
 
 # Run unit tests (if any)
 test:
+	go test ./... -v -short
+
+test-integration:
 	go test ./... -v -short
 
 # Run all E2E tests

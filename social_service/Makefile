@@ -1,4 +1,4 @@
-.PHONY: run test build docker-up docker-down clean
+.PHONY: run test test-integration build docker-up docker-down clean
 
 run: build
 	@echo "Starting social_service..."
@@ -8,6 +8,9 @@ build:
 	go build -o bin/server cmd/server/main.go
 
 test:
+	go test ./... -v -cover
+
+test-integration:
 	go test ./... -v -cover
 
 test-coverage:
