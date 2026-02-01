@@ -10,7 +10,7 @@ services:
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -27,6 +27,11 @@ services:
       nofile:
         soft: 262144
         hard: 262144
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8123/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # PostgreSQL shared instance
   postgres:
@@ -40,6 +45,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   # rate_service (REST :8080, gRPC :50051)
   rate_service:
@@ -60,8 +70,8 @@ services:
   # journal_service (GraphQL :8080)
   journal_service:
     build:
-      context: ./journal_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: journal_service/Dockerfile
     container_name: mbookeeping-journal-service
     ports:
       - "8081:8080"
@@ -81,6 +91,8 @@ services:
     ports:
       - "8082:8080"
       - "50052:50052"
+    volumes:
+      - ./identity_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -90,7 +102,7 @@ services:
       - DB_TABLE_PREFIX=identity_
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 
   # transaction_service (gRPC :50053)
@@ -101,6 +113,8 @@ services:
     container_name: mbookeeping-transaction-service
     ports:
       - "50053:50053"
+    volumes:
+      - ./transaction_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -126,6 +140,8 @@ services:
     ports:
       - "8083:8080"
       - "50054:50054"
+    volumes:
+      - ./social_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -134,7 +150,8 @@ services:
       - DB_NAME=mbookeeping
       - DB_TABLE_PREFIX=social_
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   # category_service (REST :8080)
@@ -145,6 +162,8 @@ services:
     container_name: mbookeeping-category-service
     ports:
       - "8084:8080"
+    volumes:
+      - ./category_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -153,7 +172,8 @@ services:
       - DB_NAME=mbookeeping
       - DB_TABLE_PREFIX=category_
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   # report_service (REST :8080)
@@ -164,9 +184,28 @@ services:
     container_name: mbookeeping-report-service
     ports:
       - "8085:8080"
+    volumes:
+      - ./report_service/configs:/app/configs
     depends_on:
       - transaction_service
       - journal_service
+      - category_service
+    restart: unless-stopped
+
+  # frontend (Next.js :3000)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mbookeeping-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://identity_service:8080
+      - HOST=0.0.0.0
+    depends_on:
+      - identity_service
+      - rate_service
       - category_service
     restart: unless-stopped
 

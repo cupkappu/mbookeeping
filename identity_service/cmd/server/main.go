@@ -62,6 +62,11 @@ func main() {
 	}
 	defer db.Close()
 
+	// Auto-create tables
+	if err := repository.InitDB(db); err != nil {
+		logger.Fatal("Failed to initialize database tables", zap.Error(err))
+	}
+
 	// Initialize repositories
 	userRepo := repository.NewUserRepository(db)
 	tenantRepo := repository.NewTenantRepository(db)

@@ -1,4 +1,4 @@
-package configs
+package config
 
 import (
 	"fmt"
@@ -21,13 +21,13 @@ type AppConfig struct {
 }
 
 type DatabaseConfig struct {
-	Host        string        `yaml:"host"`
-	Port        int           `yaml:"port"`
-	User        string        `yaml:"user"`
-	Password    string        `yaml:"password"`
-	Name        string        `yaml:"name"`
-	TablePrefix string        `yaml:"table_prefix"`
-	SSLMode     string        `yaml:"sslmode"`
+	Host            string        `yaml:"host"`
+	Port            int           `yaml:"port"`
+	User            string        `yaml:"user"`
+	Password        string        `yaml:"password"`
+	Name            string        `yaml:"name"`
+	TablePrefix     string        `yaml:"table_prefix"`
+	SSLMode         string        `yaml:"sslmode"`
 	MaxOpenConns    int           `yaml:"max_open_conns"`
 	MaxIdleConns    int           `yaml:"max_idle_conns"`
 	ConnMaxLifetime time.Duration `yaml:"conn_max_lifetime"`
@@ -38,8 +38,14 @@ type LoggingConfig struct {
 	Format string `yaml:"format"`
 }
 
-// Load reads and parses the configuration from a YAML file.
 func Load(path string) (*Config, error) {
+	if path == "" {
+		path = "config.yaml"
+	}
+	if envPath := os.Getenv("CONFIG_PATH"); envPath != "" {
+		path = envPath
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config file: %w", err)
@@ -50,7 +56,6 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config file: %w", err)
 	}
 
-	// Set defaults
 	if cfg.Database.MaxOpenConns == 0 {
 		cfg.Database.MaxOpenConns = 25
 	}
@@ -66,26 +71,16 @@ func Load(path string) (*Config, error) {
 	if cfg.Database.TablePrefix == "" {
 		cfg.Database.TablePrefix = "social_"
 	}
-	if cfg.App.GRPCPort == 0 {
-		cfg.App.GRPCPort = 50054
-	}
 	if cfg.App.HTTPPort == 0 {
 		cfg.App.HTTPPort = 8080
 	}
 	if cfg.App.Host == "" {
 		cfg.App.Host = "0.0.0.0"
 	}
-	if cfg.Logging.Level == "" {
-		cfg.Logging.Level = "info"
-	}
-	if cfg.Logging.Format == "" {
-		cfg.Logging.Format = "json"
-	}
 
 	return &cfg, nil
 }
 
-// GetDSN returns the PostgreSQL connection string.
 func (c *DatabaseConfig) GetDSN() string {
 	return fmt.Sprintf(
 		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",

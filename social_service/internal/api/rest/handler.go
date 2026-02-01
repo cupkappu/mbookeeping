@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"social_service/internal/service"
+	"github.com/mbookeeping/social_service/internal/service"
 	"go.uber.org/zap"
 )
 

@@ -1,4 +1,4 @@
-module social_service
+module github.com/mbookeeping/social_service
 
 go 1.22
 

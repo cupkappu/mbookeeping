@@ -1,0 +1,22 @@
+# Category Service Configuration
+
+app:
+  host: "0.0.0.0"
+  grpc_port: 50054
+  http_port: 8080
+
+database:
+  host: "postgres"
+  port: 5432
+  user: "postgres"
+  password: "postgres"
+  name: "mbookeeping"
+  table_prefix: "category_"
+  sslmode: "disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5m
+
+logging:
+  level: "info"
+  format: "json"

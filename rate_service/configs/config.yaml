@@ -1,7 +1,7 @@
 # Rate Service Configuration
 
 redis:
-  addr: "localhost:6379"
+  addr: "redis:6379"
   password: ""
   db: 0
   pool_size: 10

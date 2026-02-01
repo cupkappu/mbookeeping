@@ -1,0 +1,17 @@
+# Report Service Configuration
+
+app:
+  host: "0.0.0.0"
+  http_port: 8080
+
+services:
+  transaction:
+    addr: "transaction_service:50053"
+  journal:
+    addr: "journal_service:50051"
+  category:
+    addr: "category_service:50054"
+
+logging:
+  level: "info"
+  format: "json"

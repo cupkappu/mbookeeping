@@ -2,7 +2,7 @@ import axios from 'axios';
 import type { Transaction, Category, SummaryReport, AAReport } from '@/types';
 import { message } from 'antd';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+const API_BASE = ''; // Use Next.js rewrites to proxy API requests
 
 const api = axios.create({
   baseURL: API_BASE,
@@ -68,6 +68,17 @@ export const transactionApi = {
     const { data } = await api.delete(`/api/transactions/${id}`);
     return data;
   },
+
+  // Summary stats
+  getBalance: async () => {
+    const { data } = await api.get('/api/transactions/balance');
+    return data;
+  },
+
+  getMonthlyStats: async (month: string) => {
+    const { data } = await api.get('/api/transactions/monthly-stats', { params: { month } });
+    return data;
+  },
 };
 
 // Category API
@@ -128,8 +139,8 @@ export const authApi = {
     return data;
   },
 
-  register: async (email: string, password: string, name: string) => {
-    const { data } = await api.post('/api/auth/register', { email, password, name });
+  register: async (email: string, password: string) => {
+    const { data } = await api.post('/api/auth/register', { email, password });
     return data;
   },
 

@@ -9,7 +9,7 @@ interface AuthStore {
   isAuthenticated: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name: string) => Promise<void>;
+  register: (email: string, password: string) => Promise<void>;
   logout: () => void;
   fetchProfile: () => Promise<void>;
 }
@@ -39,17 +39,12 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
-      register: async (email: string, password: string, name: string) => {
+      register: async (email: string, password: string) => {
         set({ loading: true });
         try {
-          const response = await authApi.register(email, password, name);
-          localStorage.setItem('token', response.token);
-          set({
-            user: response.user,
-            token: response.token,
-            isAuthenticated: true,
-            loading: false,
-          });
+          const response = await authApi.register(email, password);
+          // Registration returns user info but not token, so don't auto-login
+          set({ loading: false });
         } catch {
           set({ loading: false });
           throw new Error('Registration failed');

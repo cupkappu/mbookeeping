@@ -59,6 +59,15 @@ func TestAccount_CreateMultipleTypes(t *testing.T) {
 }
 
 func TestAccount_CreateDuplicateCode(t *testing.T) {
+	// TODO: Implement duplicate account code check in the journal service
+	// This test verifies that creating an account with a duplicate code fails.
+	// Currently, the duplicate code validation is not implemented in the service layer.
+	// Once implemented, this test should pass without skipping.
+	//
+	// Implementation required:
+	// - Add uniqueness constraint on account.code column
+	// - Add validation in CreateAccount service method
+	// - Return appropriate error when duplicate code is detected
 	t.Skip("Duplicate code check not yet implemented")
 	client, cleanup := setupTestTenant(t)
 	defer cleanup()

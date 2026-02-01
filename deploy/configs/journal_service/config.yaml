@@ -1,0 +1,11 @@
+# Journal Service Configuration
+
+clickhouse:
+  host: "clickhouse"
+  port: 9000
+  username: "default"
+  password: ""
+  database: "default"
+
+http:
+  port: 8080

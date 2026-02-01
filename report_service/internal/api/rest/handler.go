@@ -1,7 +1,9 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -14,12 +16,48 @@ import (
 )
 
 type Handler struct {
-	svc   *service.ReportService
+	svc    *service.ReportService
 	logger *zap.Logger
 }
 
 func NewHandler(svc *service.ReportService, logger *zap.Logger) *Handler {
 	return &Handler{svc: svc, logger: logger}
+}
+
+// APIError represents a structured API error response
+type APIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details string `json:"details,omitempty"`
+}
+
+const (
+	ErrCodeUnauthorized  = "UNAUTHORIZED"
+	ErrCodeBadRequest    = "BAD_REQUEST"
+	ErrCodeInternalError = "INTERNAL_ERROR"
+)
+
+// getTenantIDFromContext safely extracts tenant_id from context
+func getTenantIDFromContext(ctx context.Context) (uuid.UUID, error) {
+	val := ctx.Value("tenant_id")
+	if val == nil {
+		return uuid.Nil, fmt.Errorf("tenant_id not found in context")
+	}
+
+	id, ok := val.(uuid.UUID)
+	if !ok {
+		return uuid.Nil, fmt.Errorf("tenant_id has invalid type: expected uuid.UUID, got %T", val)
+	}
+
+	if id == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("tenant_id is empty UUID")
+	}
+
+	return id, nil
+}
+
+func (h *Handler) writeErrorWithCode(w http.ResponseWriter, status int, code, message string) {
+	h.writeJSON(w, status, APIError{Code: code, Message: message})
 }
 
 func (h *Handler) RegisterRoutes(router *chi.Mux) {
@@ -31,7 +69,13 @@ func (h *Handler) RegisterRoutes(router *chi.Mux) {
 }
 
 func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantID, err := getTenantIDFromContext(r.Context())
+	if err != nil {
+		h.logger.Warn("context validation failed", zap.Error(err), zap.String("path", r.URL.Path))
+		h.writeErrorWithCode(w, http.StatusUnauthorized, ErrCodeUnauthorized, "Missing or invalid authentication")
+		return
+	}
+
 	period := r.URL.Query().Get("period")
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
@@ -49,7 +93,13 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetAAReport(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantID, err := getTenantIDFromContext(r.Context())
+	if err != nil {
+		h.logger.Warn("context validation failed", zap.Error(err), zap.String("path", r.URL.Path))
+		h.writeErrorWithCode(w, http.StatusUnauthorized, ErrCodeUnauthorized, "Missing or invalid authentication")
+		return
+	}
+
 	period := r.URL.Query().Get("period")
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
@@ -67,7 +117,13 @@ func (h *Handler) GetAAReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetTrendReport(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantID, err := getTenantIDFromContext(r.Context())
+	if err != nil {
+		h.logger.Warn("context validation failed", zap.Error(err), zap.String("path", r.URL.Path))
+		h.writeErrorWithCode(w, http.StatusUnauthorized, ErrCodeUnauthorized, "Missing or invalid authentication")
+		return
+	}
+
 	period := r.URL.Query().Get("period")
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
@@ -92,7 +148,13 @@ func (h *Handler) GetTrendReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetByCategoryReport(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantID, err := getTenantIDFromContext(r.Context())
+	if err != nil {
+		h.logger.Warn("context validation failed", zap.Error(err), zap.String("path", r.URL.Path))
+		h.writeErrorWithCode(w, http.StatusUnauthorized, ErrCodeUnauthorized, "Missing or invalid authentication")
+		return
+	}
+
 	period := r.URL.Query().Get("period")
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")

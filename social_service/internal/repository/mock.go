@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"social_service/internal/models"
+	"github.com/mbookeeping/social_service/internal/models"
 )
 
 // MockSocialRepository is a mock implementation for testing

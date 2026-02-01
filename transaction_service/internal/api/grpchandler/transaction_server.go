@@ -3,6 +3,7 @@ package grpchandler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,15 +54,30 @@ func (s *TransactionServer) CreateTransaction(ctx context.Context, req *transact
 	for i, leg := range req.Legs {
 		var fromUserID, toUserID *uuid.UUID
 		if leg.FromPartyUserId != "" {
-			uid, _ := uuid.Parse(leg.FromPartyUserId)
+			uid, err := uuid.Parse(leg.FromPartyUserId)
+			if err != nil {
+				return &transaction.CreateTransactionResponse{
+					ErrorMessage: "invalid from_party_user_id: " + err.Error(),
+				}, nil
+			}
 			fromUserID = &uid
 		}
 		if leg.ToPartyUserId != "" {
-			uid, _ := uuid.Parse(leg.ToPartyUserId)
+			uid, err := uuid.Parse(leg.ToPartyUserId)
+			if err != nil {
+				return &transaction.CreateTransactionResponse{
+					ErrorMessage: "invalid to_party_user_id: " + err.Error(),
+				}, nil
+			}
 			toUserID = &uid
 		}
 
-		amount, _ := decimal.NewFromString(leg.Amount)
+		amount, err := decimal.NewFromString(leg.Amount)
+		if err != nil {
+			return &transaction.CreateTransactionResponse{
+				ErrorMessage: "invalid amount: " + err.Error(),
+			}, nil
+		}
 
 		legs[i] = service.CreateLegInput{
 			FromPartyType:   protoToPartyType(leg.FromPartyType),
@@ -274,7 +290,12 @@ func (s *TransactionServer) CreateExpense(ctx context.Context, req *transaction.
 		}, nil
 	}
 
-	amount, _ := decimal.NewFromString(req.Amount)
+	amount, err := decimal.NewFromString(req.Amount)
+	if err != nil {
+		return &transaction.CreateExpenseResponse{
+			ErrorMessage: "invalid amount: " + err.Error(),
+		}, nil
+	}
 
 	tx, err := s.txService.CreateExpense(ctx, tenantID, userID, service.CreateExpenseInput{
 		Description: req.Description,
@@ -311,7 +332,12 @@ func (s *TransactionServer) CreateIncome(ctx context.Context, req *transaction.C
 		}, nil
 	}
 
-	amount, _ := decimal.NewFromString(req.Amount)
+	amount, err := decimal.NewFromString(req.Amount)
+	if err != nil {
+		return &transaction.CreateIncomeResponse{
+			ErrorMessage: "invalid amount: " + err.Error(),
+		}, nil
+	}
 
 	tx, err := s.txService.CreateIncome(ctx, tenantID, userID, service.CreateIncomeInput{
 		Description:  req.Description,
@@ -348,9 +374,24 @@ func (s *TransactionServer) CreateTransfer(ctx context.Context, req *transaction
 		}, nil
 	}
 
-	fromUserID, _ := uuid.Parse(req.FromUserId)
-	toUserID, _ := uuid.Parse(req.ToUserId)
-	amount, _ := decimal.NewFromString(req.Amount)
+	fromUserID, err := uuid.Parse(req.FromUserId)
+	if err != nil {
+		return &transaction.CreateTransferResponse{
+			ErrorMessage: "invalid from_user_id: " + err.Error(),
+		}, nil
+	}
+	toUserID, err := uuid.Parse(req.ToUserId)
+	if err != nil {
+		return &transaction.CreateTransferResponse{
+			ErrorMessage: "invalid to_user_id: " + err.Error(),
+		}, nil
+	}
+	amount, err := decimal.NewFromString(req.Amount)
+	if err != nil {
+		return &transaction.CreateTransferResponse{
+			ErrorMessage: "invalid amount: " + err.Error(),
+		}, nil
+	}
 
 	tx, err := s.txService.CreateTransfer(ctx, tenantID, userID, service.CreateTransferInput{
 		Description: req.Description,
@@ -387,22 +428,43 @@ func (s *TransactionServer) CreateAASplit(ctx context.Context, req *transaction.
 		}, nil
 	}
 
-	payerUserID, _ := uuid.Parse(req.PayerUserId)
-	splitAmount, _ := decimal.NewFromString(req.SplitAmount)
-	totalAmount, _ := decimal.NewFromString(req.TotalAmount)
+	payerUserID, err := uuid.Parse(req.PayerUserId)
+	if err != nil {
+		return &transaction.CreateAASplitResponse{
+			ErrorMessage: "invalid payer_user_id: " + err.Error(),
+		}, nil
+	}
+	splitAmount, err := decimal.NewFromString(req.SplitAmount)
+	if err != nil {
+		return &transaction.CreateAASplitResponse{
+			ErrorMessage: "invalid split_amount: " + err.Error(),
+		}, nil
+	}
+	totalAmount, err := decimal.NewFromString(req.TotalAmount)
+	if err != nil {
+		return &transaction.CreateAASplitResponse{
+			ErrorMessage: "invalid total_amount: " + err.Error(),
+		}, nil
+	}
 
 	splitUsers := make([]uuid.UUID, len(req.SplitUserIds))
 	for i, id := range req.SplitUserIds {
-		splitUsers[i], _ = uuid.Parse(id)
+		parsedID, err := uuid.Parse(id)
+		if err != nil {
+			return &transaction.CreateAASplitResponse{
+				ErrorMessage: "invalid split_user_id at index " + fmt.Sprintf("%d", i) + ": " + err.Error(),
+			}, nil
+		}
+		splitUsers[i] = parsedID
 	}
 
 	tx, err := s.txService.CreateAASplit(ctx, tenantID, userID, service.CreateAASplitInput{
-		Description:  req.Description,
-		TotalAmount:  totalAmount,
-		Currency:     req.Currency,
-		PayerUserID:  payerUserID,
-		SplitUsers:   splitUsers,
-		SplitAmount:  splitAmount,
+		Description: req.Description,
+		TotalAmount: totalAmount,
+		Currency:    req.Currency,
+		PayerUserID: payerUserID,
+		SplitUsers:  splitUsers,
+		SplitAmount: splitAmount,
 	})
 	if err != nil {
 		s.logger.Error("failed to create AA split", zap.Error(err))
@@ -432,10 +494,30 @@ func (s *TransactionServer) CreateRepayment(ctx context.Context, req *transactio
 		}, nil
 	}
 
-	fromUserID, _ := uuid.Parse(req.FromUserId)
-	toUserID, _ := uuid.Parse(req.ToUserId)
-	amount, _ := decimal.NewFromString(req.Amount)
-	waiveAmount, _ := decimal.NewFromString(req.WaiveAmount)
+	fromUserID, err := uuid.Parse(req.FromUserId)
+	if err != nil {
+		return &transaction.CreateRepaymentResponse{
+			ErrorMessage: "invalid from_user_id: " + err.Error(),
+		}, nil
+	}
+	toUserID, err := uuid.Parse(req.ToUserId)
+	if err != nil {
+		return &transaction.CreateRepaymentResponse{
+			ErrorMessage: "invalid to_user_id: " + err.Error(),
+		}, nil
+	}
+	amount, err := decimal.NewFromString(req.Amount)
+	if err != nil {
+		return &transaction.CreateRepaymentResponse{
+			ErrorMessage: "invalid amount: " + err.Error(),
+		}, nil
+	}
+	waiveAmount, err := decimal.NewFromString(req.WaiveAmount)
+	if err != nil {
+		return &transaction.CreateRepaymentResponse{
+			ErrorMessage: "invalid waive_amount: " + err.Error(),
+		}, nil
+	}
 
 	tx, err := s.txService.CreateRepayment(ctx, tenantID, userID, service.CreateRepaymentInput{
 		Description: req.Description,

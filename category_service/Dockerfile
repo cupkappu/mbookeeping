@@ -1,4 +1,5 @@
-FROM golang:1.21-alpine AS builder
+FROM golang:1.25-alpine AS builder
+ENV GOTOOLCHAIN=auto
 
 WORKDIR /app
 
@@ -16,7 +17,7 @@ RUN apk --no-cache add ca-certificates
 WORKDIR /app
 
 COPY --from=builder /app/server .
-COPY --from=builder /app/config.yaml ./config.yaml
+COPY --from=builder /app/configs/config.yaml ./config.yaml
 
 EXPOSE 8080
 

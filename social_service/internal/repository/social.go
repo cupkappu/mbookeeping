@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"social_service/internal/models"
+	"github.com/mbookeeping/social_service/internal/models"
 	_ "github.com/lib/pq"
 )
 
@@ -140,6 +140,26 @@ func (r *SocialRepository) GetFriendship(ctx context.Context, tenantID, userID, 
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get friendship: %w", err)
+	}
+
+	return &f, nil
+}
+
+// GetFriendshipByID retrieves a friendship by ID
+func (r *SocialRepository) GetFriendshipByID(ctx context.Context, id uuid.UUID) (*models.Friendship, error) {
+	query := fmt.Sprintf(`
+		SELECT id, tenant_id, user_id, friend_id, status, created_at, updated_at
+		FROM %s WHERE id = $1
+	`, r.tableName("friendships"))
+
+	var f models.Friendship
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&f.ID, &f.TenantID, &f.UserID, &f.FriendID, &f.Status, &f.CreatedAt, &f.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get friendship by ID: %w", err)
 	}
 
 	return &f, nil

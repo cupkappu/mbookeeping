@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"social_service/api/proto/social"
-	"social_service/configs"
-	"social_service/internal/api/grpchandler"
-	"social_service/internal/api/rest"
-	"social_service/internal/repository"
-	"social_service/internal/service"
+	"github.com/mbookeeping/social_service/api/proto/social"
+	"github.com/mbookeeping/social_service/internal/config"
+	"github.com/mbookeeping/social_service/internal/api/grpchandler"
+	"github.com/mbookeeping/social_service/internal/api/rest"
+	"github.com/mbookeeping/social_service/internal/repository"
+	"github.com/mbookeeping/social_service/internal/service"
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
@@ -45,7 +45,7 @@ func main() {
 		cfgPath = envPath
 	}
 
-	cfg, err := configs.Load(cfgPath)
+	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		logger.Fatal("Failed to load config", zap.Error(err))
 	}

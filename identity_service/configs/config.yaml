@@ -1,18 +1,19 @@
 # Identity Service Configuration
 
 database:
-  host: "localhost"
+  host: "postgres"
   port: 5432
   user: "postgres"
   password: "postgres"
-  name: "identity_service"
+  name: "mbookeeping"
+  table_prefix: "identity_"
   sslmode: "disable"
   max_open_conns: 25
   max_idle_conns: 5
   conn_max_lifetime: 5m
 
 http:
-  port: 8082
+  port: 8080
 
 grpc:
   port: 50052

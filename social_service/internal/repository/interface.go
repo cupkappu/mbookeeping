@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"social_service/internal/models"
+	"github.com/mbookeeping/social_service/internal/models"
 )
 
 // SocialRepositoryInterface defines the interface for social data operations
