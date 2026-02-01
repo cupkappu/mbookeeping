@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -13,22 +14,28 @@ import (
 
 const (
 	testJWTSecret = "test-jwt-secret-key"
-	testBaseURL   = "http://localhost:8080"
+	testBaseURL   = "http://localhost:8081"
 )
 
 // TestMain handles test setup and teardown
 func TestMain(m *testing.M) {
 	// Check if the server is running
 	client := NewClient(testBaseURL)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = ctx // suppress unused variable warning
 
 	// Try to make a simple request to check if server is running
-	resp, err := client.http.Post(testBaseURL+"/graphql", "application/json", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testBaseURL+"/graphql", nil)
+	if err != nil {
+		fmt.Printf("FATAL: Failed to create request: %v\n", err)
+		os.Exit(1)
+	}
+
+	resp, err := client.http.Do(req)
 	if err != nil || resp.StatusCode == 0 {
-		fmt.Println("Warning: Server may not be running. Tests may fail.")
+		fmt.Printf("FATAL: Server not responding at %s\n", testBaseURL)
 		fmt.Println("Start the server with: make run-test-server")
+		os.Exit(1)
 	}
 	if resp != nil {
 		resp.Body.Close()
@@ -59,7 +66,7 @@ func setupTestTenant(t *testing.T) (*E2EClient, func()) {
 		// Use defaults
 		cfg = &config.Config{
 			ClickHouse: config.ClickHouseConfig{
-				Host:     "localhost",
+				Host:     defaultClickHouseHost(),
 				Port:     9000,
 				Database: "journal_service_test",
 			},
@@ -83,7 +90,7 @@ func createTenantTables(tenantID string, cfg *config.Config) error {
 	if cfg == nil {
 		cfg = &config.Config{
 			ClickHouse: config.ClickHouseConfig{
-				Host:     "localhost",
+				Host:     defaultClickHouseHost(),
 				Port:     9000,
 				Database: "journal_service_test",
 			},
@@ -181,7 +188,7 @@ func dropTenantTables(tenantID string, cfg *config.Config) {
 	if cfg == nil {
 		cfg = &config.Config{
 			ClickHouse: config.ClickHouseConfig{
-				Host:     "localhost",
+				Host:     defaultClickHouseHost(),
 				Port:     9000,
 				Database: "journal_service_test",
 			},
@@ -217,7 +224,7 @@ func createMultiTenantClients(t *testing.T) (*E2EClient, *E2EClient, func()) {
 	if cfg == nil {
 		cfg = &config.Config{
 			ClickHouse: config.ClickHouseConfig{
-				Host:     "localhost",
+				Host:     defaultClickHouseHost(),
 				Port:     9000,
 				Database: "journal_service_test",
 			},
@@ -234,4 +241,14 @@ func createMultiTenantClients(t *testing.T) (*E2EClient, *E2EClient, func()) {
 	}
 
 	return clientA, clientB, cleanup
+}
+
+func defaultClickHouseHost() string {
+	if host := os.Getenv("CLICKHOUSE_HOST"); host != "" {
+		return host
+	}
+	if os.Getenv("CI") != "" {
+		return "localhost"
+	}
+	return "localhost"
 }

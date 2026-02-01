@@ -5,7 +5,7 @@ app:
   env: "development"
 
 clickhouse:
-  host: "localhost"
+  host: "clickhouse"
   port: 9000
   database: "journal_service"
   username: "default"
@@ -21,10 +21,10 @@ auth:
 # Rate service configuration for currency conversion
 rateService:
   # gRPC endpoint of the rate service (e.g., "localhost:50051")
-  grpc_endpoint: "localhost:50051"
+  grpc_endpoint: "rate_service:50051"
 
   # HTTP endpoint (alternative to gRPC)
-  http_endpoint: "http://localhost:8080"
+  http_endpoint: "http://rate_service:8080"
 
   # Request timeout
   timeout: 5s

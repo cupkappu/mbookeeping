@@ -36,8 +36,8 @@ type GraphQLRequest struct {
 
 // GraphQLResponse represents a GraphQL response
 type GraphQLResponse struct {
-	Data   interface{}     `json:"data,omitempty"`
-	Errors []GraphQLError  `json:"errors,omitempty"`
+	Data   interface{}    `json:"data,omitempty"`
+	Errors []GraphQLError `json:"errors,omitempty"`
 }
 
 // GraphQLError represents a GraphQL error
@@ -69,8 +69,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	response := h.execute(ctx, req)
-	jsonResp, _ := json.Marshal(response)
-	w.Write(jsonResp)
+	jsonResp, err := json.Marshal(response)
+	if err != nil {
+		h.writeError(w, http.StatusInternalServerError, "Failed to serialize response")
+		return
+	}
+	if _, err := w.Write(jsonResp); err != nil {
+		return
+	}
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, status int, message string) {
@@ -542,13 +548,13 @@ func journalEntryToMap(e *models.JournalEntry) map[string]interface{} {
 	lines := make([]interface{}, len(e.Lines))
 	for i, line := range e.Lines {
 		lines[i] = map[string]interface{}{
-			"id":         line.ID,
-			"entryId":    line.EntryID,
-			"accountId":  line.AccountID,
-			"direction":  string(line.Direction),
-			"amount":     line.Amount.String(),
-			"currency":   line.Currency,
-			"createdAt":  line.CreatedAt.Format(time.RFC3339),
+			"id":        line.ID,
+			"entryId":   line.EntryID,
+			"accountId": line.AccountID,
+			"direction": string(line.Direction),
+			"amount":    line.Amount.String(),
+			"currency":  line.Currency,
+			"createdAt": line.CreatedAt.Format(time.RFC3339),
 		}
 	}
 

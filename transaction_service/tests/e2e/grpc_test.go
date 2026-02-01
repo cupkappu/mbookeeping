@@ -1,3 +1,5 @@
+//go:build e2e
+
 package e2e
 
 import (
@@ -33,13 +35,13 @@ func bufDialer(ctx context.Context, address string) (net.Conn, error) {
 }
 
 var (
-	testDB   *sql.DB
-	testCfg  *config.Config
+	testDB        *sql.DB
+	testCfg       *config.Config
 	testTxService *service.TransactionService
-	testTxServer *grpchandler.TransactionServer
-	testListener *bufconn.Listener
-	testConn   *grpc.ClientConn
-	testClient transaction.TransactionServiceClient
+	testTxServer  *grpchandler.TransactionServer
+	testListener  *bufconn.Listener
+	testConn      *grpc.ClientConn
+	testClient    transaction.TransactionServiceClient
 )
 
 const bufSize = 1024 * 1024
@@ -149,11 +151,11 @@ func TestGRPC_CreateIncome(t *testing.T) {
 	amount := decimal.NewFromFloat(500.00)
 
 	req := &transaction.CreateIncomeRequest{
-		TenantId:    tenantID,
-		UserId:      userID,
-		Description: "Salary deposit",
-		Amount:      amount.String(),
-		Currency:    "USD",
+		TenantId:     tenantID,
+		UserId:       userID,
+		Description:  "Salary deposit",
+		Amount:       amount.String(),
+		Currency:     "USD",
 		FromExternal: "Employer Inc",
 	}
 
@@ -269,7 +271,7 @@ func TestGRPC_GetTransaction(t *testing.T) {
 
 	// Get the transaction
 	getReq := &transaction.GetTransactionRequest{
-		TenantId:     tenantID,
+		TenantId:      tenantID,
 		TransactionId: createResp.Transaction.Id,
 	}
 
@@ -335,7 +337,7 @@ func TestGRPC_CompleteTransaction(t *testing.T) {
 
 	// Complete the transaction
 	completeReq := &transaction.CompleteTransactionRequest{
-		TenantId:     tenantID,
+		TenantId:      tenantID,
 		TransactionId: createResp.Transaction.Id,
 	}
 
@@ -368,7 +370,7 @@ func TestGRPC_CancelTransaction(t *testing.T) {
 
 	// Cancel the transaction
 	cancelReq := &transaction.CancelTransactionRequest{
-		TenantId:     tenantID,
+		TenantId:      tenantID,
 		TransactionId: createResp.Transaction.Id,
 	}
 
@@ -462,7 +464,7 @@ func TestGRPC_DirectionValues(t *testing.T) {
 
 	for _, dir := range directions {
 		leg := &transaction.Leg{
-			Id:       "test",
+			Id:        "test",
 			Direction: dir,
 		}
 		assert.Equal(t, dir, leg.Direction)
@@ -473,9 +475,9 @@ func TestGRPC_RepaymentWithWaiver(t *testing.T) {
 	ctx := context.Background()
 
 	tenantID := "11111111-1111-1111-1111-111111111111"
-	userID := "99999999-9999-9999-9999-999999999999" // Initiator
+	userID := "99999999-9999-9999-9999-999999999999"     // Initiator
 	fromUserID := "aaaa0000-0000-0000-0000-000000000000" // Repayer (valid hex)
-	toUserID := userID // Receives payment
+	toUserID := userID                                   // Receives payment
 
 	// Partial repayment with waiver
 	req := &transaction.CreateRepaymentRequest{
@@ -486,7 +488,7 @@ func TestGRPC_RepaymentWithWaiver(t *testing.T) {
 		Currency:    "USD",
 		FromUserId:  fromUserID, // Who is paying
 		ToUserId:    toUserID,   // Who receives
-		WaiveAmount: "1.00", // Waive 1 unit
+		WaiveAmount: "1.00",     // Waive 1 unit
 	}
 
 	resp, err := testClient.CreateRepayment(ctx, req)
@@ -501,7 +503,7 @@ func TestGRPC_TransactionNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	req := &transaction.GetTransactionRequest{
-		TenantId:     "11111111-1111-1111-1111-111111111111",
+		TenantId:      "11111111-1111-1111-1111-111111111111",
 		TransactionId: "00000000-0000-0000-0000-000000000000",
 	}
 

@@ -87,6 +87,9 @@ func (c *Config) applyEnvOverrides() {
 	if name := os.Getenv("DB_NAME"); name != "" {
 		c.Database.Name = name
 	}
+	if prefix := os.Getenv("DB_TABLE_PREFIX"); prefix != "" {
+		c.Database.TablePrefix = prefix
+	}
 	if journalAddr := os.Getenv("JOURNAL_GRPC_ADDR"); journalAddr != "" {
 		c.Journal.GRPCAddr = journalAddr
 	}

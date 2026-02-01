@@ -52,7 +52,7 @@ rateService:
 		require.NoError(t, err)
 		assert.NotNil(t, cfg)
 		assert.Equal(t, "0.0.0.0", cfg.App.Host)
-		assert.Equal(t, 8080, cfg.App.Port)
+		assert.Equal(t, 8081, cfg.App.Port)
 		assert.Equal(t, "test", cfg.App.Env)
 		assert.Equal(t, "localhost", cfg.ClickHouse.Host)
 		assert.Equal(t, 9000, cfg.ClickHouse.Port)
