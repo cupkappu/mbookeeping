@@ -1,0 +1,20 @@
+# Category Service Test Configuration
+app:
+  host: "0.0.0.0"
+  http_port: 8080
+
+database:
+  host: "localhost"
+  port: 5434
+  user: "postgres"
+  password: "postgres"
+  name: "category_db"
+  table_prefix: "category_"
+  sslmode: "disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5m
+
+logging:
+  level: "info"
+  format: "json"

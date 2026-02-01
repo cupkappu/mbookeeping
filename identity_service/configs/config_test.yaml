@@ -1,0 +1,24 @@
+# Identity Service Test Configuration
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "postgres"
+  password: "postgres"
+  name: "mbookeeping"
+  table_prefix: "identity_"
+  sslmode: "disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime: 5m
+
+http:
+  port: 8082
+
+grpc:
+  port: 50052
+
+auth:
+  jwt_secret: "test-jwt-secret-key"
+  jwt_expiry: 24h
+  bcrypt_cost: 10
