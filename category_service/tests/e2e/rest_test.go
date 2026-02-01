@@ -1,3 +1,5 @@
+//go:build e2e
+
 package e2e
 
 import (
@@ -229,8 +231,8 @@ func TestCategory_Hierarchy(t *testing.T) {
 
 		// Create child
 		childBody := map[string]interface{}{
-			"name":     uniqueName("ChildCategory"),
-			"type":     "EXPENSE",
+			"name":      uniqueName("ChildCategory"),
+			"type":      "EXPENSE",
 			"parent_id": parentID,
 		}
 		jsonBody, _ = json.Marshal(childBody)
