@@ -93,10 +93,10 @@ export default function TransactionsPage() {
       setSubmitLoading(true);
       const category = categories.find(c => c.id === values.category);
       const txData = {
-        type: values.type,
-        description: values.description,
-        amount: values.amount,
-        category_id: values.category,
+        type: values.type as import('@/types').TransactionType,
+        description: values.description as string,
+        amount: values.amount as number,
+        category_id: values.category as string,
         currency: currency,
       };
       

@@ -61,8 +61,8 @@ export const CategoryPieChart: React.FC<CategoryPieChartProps> = ({
         },
       },
       content: {
-        content: (data) => {
-          const total = data.reduce((sum: number, item: { amount: number }) => sum + item.amount, 0);
+        content: (dataItems: CategoryData[]) => {
+          const total = dataItems.reduce((sum, item) => sum + item.amount, 0);
           return `HKD ${total.toLocaleString()}`;
         },
         style: {
@@ -72,9 +72,9 @@ export const CategoryPieChart: React.FC<CategoryPieChartProps> = ({
       },
     },
     tooltip: {
-      formatter: (datum) => ({
-        name: datum.category as string,
-        value: `HKD ${(datum.amount as number).toLocaleString()}`,
+      formatter: (datum: { category: string; amount: number }) => ({
+        name: datum.category,
+        value: `HKD ${datum.amount.toLocaleString()}`,
       }),
     },
     style: {
