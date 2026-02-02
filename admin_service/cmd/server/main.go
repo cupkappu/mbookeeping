@@ -15,10 +15,13 @@ import (
 	"admin_service/configs"
 	"admin_service/internal/api/grpchandler"
 	"admin_service/internal/api/rest"
+	"admin_service/internal/client"
+	"admin_service/internal/middleware"
 	"admin_service/internal/repository"
 	"admin_service/internal/service"
 
 	"github.com/go-chi/chi/v5"
+	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -71,7 +74,17 @@ func main() {
 	tenantService := service.NewTenantService(tenantRepo, logger)
 	auditService := service.NewAuditService(auditRepo, logger)
 
+	identityBaseURL := cfg.Services.IdentityURL
+	if identityBaseURL == "" {
+		identityBaseURL = "http://localhost:8080"
+	}
+
 	router := chi.NewMux()
+	router.Use(chiMiddleware.Logger)
+	router.Use(chiMiddleware.Recoverer)
+	router.Use(chiMiddleware.RequestID)
+	router.Use(middleware.AuthMiddleware(client.NewIdentityClient(identityBaseURL)))
+
 	handler := rest.NewHandler(rbacService, tenantService, auditService, logger)
 	handler.RegisterRoutes(router)
 

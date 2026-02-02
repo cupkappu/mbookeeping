@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/golang-jwt/jwt/v5"
+	"admin_service/internal/client"
 )
 
 type contextKey string
@@ -19,65 +19,17 @@ const (
 )
 
 var (
-	ErrNoToken      = errors.New("no token provided")
-	ErrInvalidToken = errors.New("invalid token")
-	ErrExpiredToken = errors.New("token has expired")
+	ErrNoToken             = errors.New("no token provided")
+	ErrInvalidToken        = errors.New("invalid token")
+	ErrExpiredToken        = errors.New("token has expired")
+	ErrIdentityUnreachable = errors.New("identity service unreachable")
 )
 
-type JWTClaims struct {
-	UserID   string `json:"user_id"`
-	TenantID string `json:"tenant_id"`
-	Email    string `json:"email"`
-	RoleID   string `json:"role_id"`
-	jwt.RegisteredClaims
+type IdentityClient interface {
+	ValidateToken(ctx context.Context, token string) (*client.IdentityClaims, error)
 }
 
-type JWTService struct {
-	secret []byte
-}
-
-func NewJWTService(secret string) *JWTService {
-	return &JWTService{secret: []byte(secret)}
-}
-
-func (s *JWTService) ValidateToken(tokenString string) (*JWTClaims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, ErrInvalidToken
-		}
-		return s.secret, nil
-	})
-
-	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
-			return nil, ErrExpiredToken
-		}
-		return nil, ErrInvalidToken
-	}
-
-	claims, ok := token.Claims.(*JWTClaims)
-	if !ok || !token.Valid {
-		return nil, ErrInvalidToken
-	}
-
-	return claims, nil
-}
-
-func (s *JWTService) GenerateToken(userID, tenantID, email, roleID string) (string, error) {
-	claims := &JWTClaims{
-		UserID:   userID,
-		TenantID: tenantID,
-		Email:    email,
-		RoleID:   roleID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: "admin_service",
-		},
-	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(s.secret)
-}
-
-func AuthMiddleware(jwtService *JWTService) func(http.Handler) http.Handler {
+func AuthMiddleware(identityClient IdentityClient) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := extractToken(r)
@@ -86,13 +38,13 @@ func AuthMiddleware(jwtService *JWTService) func(http.Handler) http.Handler {
 				return
 			}
 
-			claims, err := jwtService.ValidateToken(token)
+			claims, err := identityClient.ValidateToken(r.Context(), token)
 			if err != nil {
-				if errors.Is(err, ErrExpiredToken) {
-					http.Error(w, "token expired", http.StatusUnauthorized)
+				if errors.Is(err, client.ErrInvalidToken) {
+					http.Error(w, "invalid token", http.StatusUnauthorized)
 					return
 				}
-				http.Error(w, "invalid token", http.StatusUnauthorized)
+				http.Error(w, "authentication service unavailable", http.StatusServiceUnavailable)
 				return
 			}
 
@@ -141,15 +93,6 @@ func GetRoleID(ctx context.Context) string {
 		return v.(string)
 	}
 	return ""
-}
-
-type RBACChecker struct {
-	permissionRepo interface {
-		GetByID(id string) (interface{}, error)
-	}
-	roleRepo interface {
-		GetByID(id string) (interface{}, error)
-	}
 }
 
 func RequirePermission(permission string) func(http.Handler) http.Handler {

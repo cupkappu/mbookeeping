@@ -12,6 +12,11 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	HTTP     HTTPConfig     `yaml:"http"`
 	GRPC     GRPCConfig     `yaml:"grpc"`
+	Services ServicesConfig `yaml:"services"`
+}
+
+type ServicesConfig struct {
+	IdentityURL string `yaml:"identity_url"`
 }
 
 type DatabaseConfig struct {
