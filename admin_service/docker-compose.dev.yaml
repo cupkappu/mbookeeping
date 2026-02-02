@@ -1,0 +1,21 @@
+# Admin Service Development Dependencies
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: admin-service-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: admin_service
+    ports:
+      - "5437:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+networks:
+  default:
+    name: admin-service-network
