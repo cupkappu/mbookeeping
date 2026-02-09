@@ -106,22 +106,18 @@ func (r *JournalEntryRepository) GetByID(ctx context.Context, id string) (*model
 }
 
 func (r *JournalEntryRepository) List(ctx context.Context, filter JournalEntryFilter) ([]*models.JournalEntry, error) {
-	var conditions []string
-	conditions = append(conditions, fmt.Sprintf("tenant_id = '%s'", r.repo.TenantID()))
+	var args []interface{}
+	args = append(args, r.repo.TenantID())
+
+	whereClause := "WHERE tenant_id = ?"
 
 	if !filter.From.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("date >= '%s'", filter.From.Format(time.RFC3339)))
+		whereClause += " AND date >= ?"
+		args = append(args, filter.From.Format(time.RFC3339))
 	}
 	if !filter.To.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("date <= '%s'", filter.To.Format(time.RFC3339)))
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + conditions[0]
-		for i := 1; i < len(conditions); i++ {
-			whereClause += " AND " + conditions[i]
-		}
+		whereClause += " AND date <= ?"
+		args = append(args, filter.To.Format(time.RFC3339))
 	}
 
 	query := fmt.Sprintf(`
@@ -131,7 +127,7 @@ func (r *JournalEntryRepository) List(ctx context.Context, filter JournalEntryFi
 		ORDER BY date DESC, created_at DESC
 	`, r.entriesTable(), whereClause)
 
-	rows, err := r.repo.DB().Query(ctx, query)
+	rows, err := r.repo.DB().Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

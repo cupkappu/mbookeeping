@@ -25,33 +25,37 @@ func GetTenantID(ctx context.Context) string {
 	return ""
 }
 
-// AuthMiddleware 从 JWT 或 API Key 提取租户信息
+// AuthMiddleware extracts tenant info from JWT or API Key
 func AuthMiddleware(jwtSecret, apiKeyHeader string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
+			var tenantID string
+			var authErr error
 
-			// 优先从 JWT Authorization header 提取
+			// Try JWT from Authorization header first
 			authHeader := r.Header.Get("Authorization")
 			if strings.HasPrefix(authHeader, "Bearer ") {
 				token := strings.TrimPrefix(authHeader, "Bearer ")
-				tenantID, err := parseJWT(token, jwtSecret)
-				if err == nil && tenantID != "" {
-					ctx = context.WithValue(ctx, TenantIDKey, tenantID)
-				}
+				tenantID, authErr = parseJWT(token, jwtSecret)
 			}
 
-			// 如果 JWT 没有，尝试 API Key
-			if tenantID := GetTenantID(ctx); tenantID == "" {
+			// If no JWT, try API Key
+			if tenantID == "" && authErr == nil {
 				apiKey := r.Header.Get(apiKeyHeader)
 				if apiKey != "" {
-					tenantID, err := LookupTenantByAPIKey(apiKey)
-					if err == nil && tenantID != "" {
-						ctx = context.WithValue(ctx, TenantIDKey, tenantID)
-					}
+					tenantID, authErr = LookupTenantByAPIKey(apiKey)
 				}
 			}
 
+			// Reject request if no valid authentication
+			if tenantID == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				w.Write([]byte(`{"error": "unauthorized", "message": "valid authentication required"}`))
+				return
+			}
+
+			ctx = context.WithValue(ctx, TenantIDKey, tenantID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

@@ -12,7 +12,7 @@ import (
 )
 
 type Handler struct {
-	svc   *service.CategoryService
+	svc    *service.CategoryService
 	logger *zap.Logger
 }
 
@@ -44,8 +44,27 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
-	userID := r.Context().Value("user_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
+
+	userIDVal := r.Context().Value("user_id")
+	if userIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "user_id not found in context")
+		return
+	}
+	userID, ok := userIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid user_id type")
+		return
+	}
 
 	input := service.CreateCategoryInput{
 		Name: req.Name,
@@ -68,7 +87,16 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
 	categories, err := h.svc.List(r.Context(), tenantID, nil)
 	if err != nil {
 		h.logger.Error("failed to list categories", zap.Error(err))
@@ -79,7 +107,16 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListCategoriesTree(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
 	categories, err := h.svc.ListTree(r.Context(), tenantID)
 	if err != nil {
 		h.logger.Error("failed to list category tree", zap.Error(err))
@@ -90,7 +127,16 @@ func (h *Handler) ListCategoriesTree(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetCategory(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
 	id := chi.URLParam(r, "id")
 
 	categoryID, err := uuid.Parse(id)
@@ -113,7 +159,16 @@ func (h *Handler) GetCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
 	id := chi.URLParam(r, "id")
 
 	categoryID, err := uuid.Parse(id)
@@ -148,7 +203,16 @@ func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteCategory(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.Context().Value("tenant_id").(uuid.UUID)
+	tenantIDVal := r.Context().Value("tenant_id")
+	if tenantIDVal == nil {
+		h.writeError(w, http.StatusUnauthorized, "tenant_id not found in context")
+		return
+	}
+	tenantID, ok := tenantIDVal.(uuid.UUID)
+	if !ok {
+		h.writeError(w, http.StatusUnauthorized, "invalid tenant_id type")
+		return
+	}
 	id := chi.URLParam(r, "id")
 
 	categoryID, err := uuid.Parse(id)

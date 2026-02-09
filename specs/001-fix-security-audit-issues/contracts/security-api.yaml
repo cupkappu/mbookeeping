@@ -1,0 +1,702 @@
+openapi: 3.0.3
+info:
+  title: Security API Contracts
+  description: |
+    API contracts for security features including authentication, token management,
+    rate limiting, and audit logging.
+  version: 1.0.0
+  contact:
+    name: Security Team
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+  - url: https://api.production.example.com
+    description: Production
+
+security:
+  - BearerAuth: []
+
+paths:
+  # Authentication Endpoints
+  /auth/login:
+    post:
+      summary: User Login
+      description: Authenticate user and return JWT tokens
+      operationId: login
+      security: []  # Public endpoint
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many requests (rate limited)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/register:
+    post:
+      summary: User Registration
+      description: Register a new user account
+      operationId: register
+      security: []  # Public endpoint
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      summary: Refresh Access Token
+      description: Get new access token using refresh token
+      operationId: refreshToken
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      summary: User Logout
+      description: Revoke current access token
+      operationId: logout
+      tags:
+        - Authentication
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/validate:
+    post:
+      summary: Validate Token
+      description: Validate JWT token and return claims
+      operationId: validateToken
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidateTokenRequest'
+      responses:
+        '200':
+          description: Token is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenClaims'
+        '401':
+          description: Token is invalid or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Security Management Endpoints
+  /security/tokens/revoke:
+    post:
+      summary: Revoke Token
+      description: Revoke a specific token by JTI
+      operationId: revokeToken
+      tags:
+        - Token Management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeTokenRequest'
+      responses:
+        '200':
+          description: Token revoked successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /security/tokens/revoke-all:
+    post:
+      summary: Revoke All User Tokens
+      description: Revoke all tokens for a specific user
+      operationId: revokeAllUserTokens
+      tags:
+        - Token Management
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                  description: User ID to revoke all tokens for
+      responses:
+        '200':
+          description: All tokens revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Audit Log Endpoints
+  /security/audit-logs:
+    get:
+      summary: List Audit Logs
+      description: Query audit logs with filters
+      operationId: listAuditLogs
+      tags:
+        - Audit Logging
+      parameters:
+        - name: tenant_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by tenant
+        - name: user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by user
+        - name: action
+          in: query
+          schema:
+            type: string
+            enum: [LOGIN, LOGOUT, TOKEN_REFRESH, TOKEN_REVOKE, ACCESS_DENIED, DATA_ACCESS, DATA_MODIFY, CONFIG_CHANGE]
+          description: Filter by action type
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [SUCCESS, FAILURE]
+          description: Filter by status
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Start date for filtering
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: End date for filtering
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+          description: Number of results to return
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+          description: Offset for pagination
+      responses:
+        '200':
+          description: List of audit logs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogListResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Health & Status Endpoints
+  /health:
+    get:
+      summary: Health Check
+      description: Check service health status
+      operationId: healthCheck
+      security: []  # Public endpoint
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /health/security:
+    get:
+      summary: Security Health Check
+      description: Check security-related health status
+      operationId: securityHealthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Security components are healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityHealthResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for authentication
+
+  schemas:
+    # Request Schemas
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User email address
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: User password
+        tenant_id:
+          type: string
+          format: uuid
+          description: Optional tenant ID for multi-tenant login
+
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - tenant_name
+      properties:
+        email:
+          type: string
+          format: email
+          description: User email address
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: User password
+        tenant_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Name of the tenant/organization
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Refresh token obtained from login
+
+    ValidateTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: JWT token to validate
+
+    RevokeTokenRequest:
+      type: object
+      required:
+        - jti
+      properties:
+        jti:
+          type: string
+          description: JWT ID (jti claim) of token to revoke
+        reason:
+          type: string
+          description: Reason for revocation
+
+    # Response Schemas
+    LoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            access_token:
+              type: string
+              description: JWT access token
+            refresh_token:
+              type: string
+              description: JWT refresh token
+            expires_in:
+              type: integer
+              description: Access token expiry in seconds
+            token_type:
+              type: string
+              example: Bearer
+            user:
+              $ref: '#/components/schemas/UserInfo'
+
+    RegisterResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/UserInfo'
+            tenant:
+              $ref: '#/components/schemas/TenantInfo'
+            message:
+              type: string
+              example: Registration successful
+
+    TokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            access_token:
+              type: string
+              description: New JWT access token
+            expires_in:
+              type: integer
+              description: Token expiry in seconds
+            token_type:
+              type: string
+              example: Bearer
+
+    TokenClaims:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            valid:
+              type: boolean
+              example: true
+            claims:
+              type: object
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                tenant_id:
+                  type: string
+                  format: uuid
+                email:
+                  type: string
+                  format: email
+                roles:
+                  type: array
+                  items:
+                    type: string
+                jti:
+                  type: string
+                  description: Token ID
+                exp:
+                  type: integer
+                  description: Expiration timestamp
+                iat:
+                  type: integer
+                  description: Issued at timestamp
+                iss:
+                  type: string
+                  description: Issuer
+                aud:
+                  type: string
+                  description: Audience
+
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Error code
+            message:
+              type: string
+              description: Human-readable error message
+            details:
+              type: object
+              description: Additional error details
+
+    # Entity Schemas
+    UserInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        tenant_id:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+
+    TenantInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive, suspended]
+
+    AuditLogEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        user_id:
+          type: string
+          format: uuid
+        tenant_id:
+          type: string
+          format: uuid
+        ip_address:
+          type: string
+          format: ipv4
+        user_agent:
+          type: string
+        action:
+          type: string
+          enum: [LOGIN, LOGOUT, TOKEN_REFRESH, TOKEN_REVOKE, ACCESS_DENIED, DATA_ACCESS, DATA_MODIFY, CONFIG_CHANGE]
+        resource:
+          type: string
+        resource_id:
+          type: string
+        status:
+          type: string
+          enum: [SUCCESS, FAILURE]
+        error_message:
+          type: string
+        metadata:
+          type: object
+
+    AuditLogListResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditLogEntry'
+            total:
+              type: integer
+            limit:
+              type: integer
+            offset:
+              type: integer
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+        timestamp:
+          type: string
+          format: date-time
+        version:
+          type: string
+
+    SecurityHealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+        components:
+          type: object
+          properties:
+            jwt_service:
+              type: string
+              enum: [healthy, unhealthy]
+            token_store:
+              type: string
+              enum: [healthy, unhealthy]
+            rate_limiter:
+              type: string
+              enum: [healthy, unhealthy]
+            audit_logger:
+              type: string
+              enum: [healthy, unhealthy]
+        timestamp:
+          type: string
+          format: date-time
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    ForbiddenError:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    RateLimitError:
+      description: Rate limit exceeded
+      headers:
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+          description: Request limit per window
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+          description: Remaining requests in window
+        X-RateLimit-Reset:
+          schema:
+            type: integer
+          description: Unix timestamp when limit resets
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+

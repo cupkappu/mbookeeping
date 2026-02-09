@@ -96,25 +96,23 @@ func (r *TenantAwareAccountRepository) Update(ctx context.Context, acc *models.A
 }
 
 func (r *TenantAwareAccountRepository) List(ctx context.Context, filter AccountFilter) ([]*models.Account, error) {
-	var conditions []string
-	conditions = append(conditions, fmt.Sprintf("tenant_id = '%s'", r.tenantID))
+	// Build query with parameterized conditions to prevent SQL injection
+	var args []interface{}
+	args = append(args, r.tenantID)
+
+	whereClause := "WHERE tenant_id = ?"
 
 	if filter.Type != "" {
-		conditions = append(conditions, fmt.Sprintf("type = '%s'", filter.Type))
+		whereClause += " AND type = ?"
+		args = append(args, filter.Type)
 	}
 	if filter.Currency != "" {
-		conditions = append(conditions, fmt.Sprintf("currency = '%s'", filter.Currency))
+		whereClause += " AND currency = ?"
+		args = append(args, filter.Currency)
 	}
 	if filter.Status != "" {
-		conditions = append(conditions, fmt.Sprintf("status = '%s'", filter.Status))
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + conditions[0]
-		for i := 1; i < len(conditions); i++ {
-			whereClause += " AND " + conditions[i]
-		}
+		whereClause += " AND status = ?"
+		args = append(args, filter.Status)
 	}
 
 	query := fmt.Sprintf(`
@@ -124,7 +122,7 @@ func (r *TenantAwareAccountRepository) List(ctx context.Context, filter AccountF
 		ORDER BY code
 	`, r.tableName(), whereClause)
 
-	rows, err := r.db.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -359,22 +357,18 @@ func (r *TenantAwareJournalEntryRepository) Update(ctx context.Context, entry *m
 }
 
 func (r *TenantAwareJournalEntryRepository) List(ctx context.Context, filter JournalEntryFilter) ([]*models.JournalEntry, error) {
-	var conditions []string
-	conditions = append(conditions, fmt.Sprintf("tenant_id = '%s'", r.tenantID))
+	var args []interface{}
+	args = append(args, r.tenantID)
+
+	whereClause := "WHERE tenant_id = ?"
 
 	if !filter.From.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("date >= '%s'", filter.From.Format(time.RFC3339)))
+		whereClause += " AND date >= ?"
+		args = append(args, filter.From.Format(time.RFC3339))
 	}
 	if !filter.To.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("date <= '%s'", filter.To.Format(time.RFC3339)))
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + conditions[0]
-		for i := 1; i < len(conditions); i++ {
-			whereClause += " AND " + conditions[i]
-		}
+		whereClause += " AND date <= ?"
+		args = append(args, filter.To.Format(time.RFC3339))
 	}
 
 	query := fmt.Sprintf(`
@@ -384,7 +378,7 @@ func (r *TenantAwareJournalEntryRepository) List(ctx context.Context, filter Jou
 		ORDER BY date DESC, created_at DESC
 	`, r.entriesTable(), whereClause)
 
-	rows, err := r.db.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
