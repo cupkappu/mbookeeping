@@ -44,8 +44,13 @@ export const useAuthStore = create<AuthStore>()(
         set({ loading: true });
         try {
           const response = await authApi.register(email, password);
-          // Registration returns user info but not token, so don't auto-login
-          set({ loading: false });
+          localStorage.setItem('token', response.token);
+          set({
+            user: response.user,
+            token: response.token,
+            isAuthenticated: true,
+            loading: false,
+          });
         } catch (error) {
           set({ loading: false });
           const errorMessage = error instanceof Error ? error.message : 'Registration failed';

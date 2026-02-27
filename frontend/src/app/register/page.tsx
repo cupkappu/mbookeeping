@@ -16,8 +16,8 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await register(values.email, values.password);
-      message.success('Registration successful! Please login.');
-      router.push('/login');
+      message.success('Registration successful! Redirecting to dashboard...');
+      router.push('/dashboard');
     } catch (error) {
       message.error('Registration failed. Please try again.');
     } finally {
