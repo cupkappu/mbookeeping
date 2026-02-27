@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { Transaction, Category, SummaryReport, AAReport } from '@/types';
 import { message } from 'antd';
+import { useAuthStore } from '@/stores/auth';
 
 const API_BASE = ''; // Use Next.js rewrites to proxy API requests
 
@@ -11,6 +12,18 @@ const api = axios.create({
   },
   timeout: 30000,
 });
+
+// Helper to get auth params from store
+const getAuthParams = () => {
+  const { user } = useAuthStore.getState();
+  if (!user?.tenant_id || !user?.id) {
+    throw new Error('Not authenticated');
+  }
+  return {
+    tenant_id: user.tenant_id,
+    user_id: user.id,
+  };
+};
 
 // Add auth token to requests
 api.interceptors.request.use(
@@ -50,33 +63,39 @@ api.interceptors.response.use(
 // Transaction API
 export const transactionApi = {
   list: async (params?: { page?: number; page_size?: number; type?: string }) => {
-    const { data } = await api.get('/api/transactions', { params });
+    const { tenant_id, user_id } = getAuthParams();
+    const { data } = await api.get('/api/transactions', { params: { ...params, tenant_id, user_id } });
     return data;
   },
 
   create: async (transaction: Partial<Transaction>) => {
-    const { data } = await api.post('/api/transactions', transaction);
+    const { tenant_id, user_id } = getAuthParams();
+    const { data } = await api.post('/api/transactions', { ...transaction, tenant_id, user_id });
     return data;
   },
 
   getById: async (id: string) => {
-    const { data } = await api.get(`/api/transactions/${id}`);
+    const { tenant_id } = getAuthParams();
+    const { data } = await api.get(`/api/transactions/${id}`, { params: { tenant_id } });
     return data;
   },
 
   delete: async (id: string) => {
-    const { data } = await api.delete(`/api/transactions/${id}`);
+    const { tenant_id } = getAuthParams();
+    const { data } = await api.delete(`/api/transactions/${id}`, { params: { tenant_id } });
     return data;
   },
 
   // Summary stats
   getBalance: async () => {
-    const { data } = await api.get('/api/transactions/balance');
+    const { tenant_id, user_id } = getAuthParams();
+    const { data } = await api.get('/api/transactions/balance', { params: { tenant_id, user_id } });
     return data;
   },
 
   getMonthlyStats: async (month: string) => {
-    const { data } = await api.get('/api/transactions/monthly-stats', { params: { month } });
+    const { tenant_id, user_id } = getAuthParams();
+    const { data } = await api.get('/api/transactions/monthly-stats', { params: { month, tenant_id, user_id } });
     return data;
   },
 };

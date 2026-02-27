@@ -48,9 +48,16 @@ export default function RegisterPage() {
 
           <Form.Item
             name="password"
-            rules={[{ required: true, message: 'Please input your password!' }, { min: 8, message: 'Password must be at least 8 characters' }]}
+            rules={[
+              { required: true, message: 'Please input your password!' },
+              { min: 8, message: 'Password must be at least 8 characters' },
+              {
+                pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/,
+                message: 'Password must contain uppercase, lowercase, and number',
+              },
+            ]}
           >
-            <Input.Password placeholder="Password" />
+            <Input.Password placeholder="Password (min 8 chars, A-Z, a-z, 0-9)" />
           </Form.Item>
 
           <Form.Item

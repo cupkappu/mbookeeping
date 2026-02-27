@@ -17,7 +17,9 @@ export default function LoginPage() {
     try {
       await login(values.email, values.password);
       message.success('Login successful!');
-      router.push('/dashboard');
+      setTimeout(() => {
+        router.push('/dashboard');
+      }, 100);
     } catch (error) {
       message.error('Login failed. Please check your credentials.');
     } finally {
