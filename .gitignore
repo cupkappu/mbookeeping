@@ -84,6 +84,13 @@ frontend/.env.development.local
 .playwright-mcp/
 
 # -------------------------------------------------
+# Torc Orchestrator / Local Tools
+# -------------------------------------------------
+.opencode/
+.specify/
+torc-config.json
+
+# -------------------------------------------------
 # Worktrees (already tracked above)
 # -------------------------------------------------
 .worktrees/
