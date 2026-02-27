@@ -16,7 +16,7 @@ http:
   port: 8080
 
 grpc:
-  port: 50052
+  port: 50053
 
 auth:
   jwt_secret: "your-super-secret-jwt-key-change-in-production"
