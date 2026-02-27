@@ -76,7 +76,8 @@ services:
     ports:
       - "8081:8080"
     environment:
-      - CLICKHOUSE_HOST=clickhouse:9000
+      - CLICKHOUSE_HOST=clickhouse
+      - CLICKHOUSE_PORT=9000
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -91,8 +92,6 @@ services:
     ports:
       - "8082:8080"
       - "50052:50052"
-    volumes:
-      - ./identity_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -105,16 +104,15 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # transaction_service (gRPC :50053)
+  # transaction_service (REST :8086, gRPC :50053)
   transaction_service:
     build:
       context: ./transaction_service
       dockerfile: Dockerfile
     container_name: mbookeeping-transaction-service
     ports:
+      - "8086:8086"
       - "50053:50053"
-    volumes:
-      - ./transaction_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -184,8 +182,6 @@ services:
     container_name: mbookeeping-report-service
     ports:
       - "8085:8080"
-    volumes:
-      - ./report_service/configs:/app/configs
     depends_on:
       - transaction_service
       - journal_service
