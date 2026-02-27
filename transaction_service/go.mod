@@ -3,14 +3,17 @@ module github.com/mbookeeping/transaction_service
 go 1.25.6
 
 require (
+	github.com/go-chi/chi/v5 v5.2.4
 	github.com/google/uuid v1.6.0
 	github.com/lib/pq v1.11.1
+	github.com/mbookeeping/journal_service v0.0.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/stretchr/testify v1.11.1
 	go.uber.org/zap v1.27.1
 	google.golang.org/grpc v1.78.0
 	google.golang.org/protobuf v1.36.11
 	gopkg.in/yaml.v3 v3.0.1
+	rate_service v0.0.0
 )
 
 require (
@@ -24,3 +27,7 @@ require (
 )
 
 replace github.com/mbookeeping/transaction_service/api/proto/transaction => ./api/proto/transaction
+
+replace github.com/mbookeeping/journal_service => ../journal_service
+
+replace rate_service => ../rate_service
