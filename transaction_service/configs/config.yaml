@@ -1,6 +1,6 @@
 # Transaction Service Configuration
 app:
-  http_port: 8080
+  http_port: 8086
   grpc_port: 50053
 
 # PostgreSQL Configuration (shared instance + table prefix isolation)
