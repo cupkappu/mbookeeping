@@ -3,6 +3,7 @@ package configs
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -21,6 +22,7 @@ type DatabaseConfig struct {
 	User            string        `yaml:"user"`
 	Password        string        `yaml:"password"`
 	Name            string        `yaml:"name"`
+	TablePrefix     string        `yaml:"table_prefix"`
 	SSLMode         string        `yaml:"sslmode"`
 	MaxOpenConns    int           `yaml:"max_open_conns"`
 	MaxIdleConns    int           `yaml:"max_idle_conns"`
@@ -36,9 +38,9 @@ type GRPCConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret string        `yaml:"jwt_secret"`
-	JWTExpiry time.Duration `yaml:"jwt_expiry"`
-	BCryptCost int          `yaml:"bcrypt_cost"`
+	JWTSecret  string        `yaml:"jwt_secret"`
+	JWTExpiry  time.Duration `yaml:"jwt_expiry"`
+	BCryptCost int           `yaml:"bcrypt_cost"`
 }
 
 // Load reads and parses the configuration from a YAML file.
@@ -51,6 +53,25 @@ func Load(path string) (*Config, error) {
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config file: %w", err)
+	}
+
+	// Override with environment variables if set
+	if host := os.Getenv("DB_HOST"); host != "" {
+		cfg.Database.Host = host
+	}
+	if port := os.Getenv("DB_PORT"); port != "" {
+		if p, err := strconv.Atoi(port); err == nil {
+			cfg.Database.Port = p
+		}
+	}
+	if user := os.Getenv("DB_USER"); user != "" {
+		cfg.Database.User = user
+	}
+	if password := os.Getenv("DB_PASSWORD"); password != "" {
+		cfg.Database.Password = password
+	}
+	if name := os.Getenv("DB_NAME"); name != "" {
+		cfg.Database.Name = name
 	}
 
 	// Set defaults
