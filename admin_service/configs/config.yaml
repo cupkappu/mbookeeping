@@ -16,3 +16,6 @@ http:
 
 grpc:
   port: 50056
+
+services:
+  identity_url: "http://localhost:8082"

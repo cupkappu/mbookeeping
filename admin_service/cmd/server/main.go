@@ -83,10 +83,19 @@ func main() {
 	router.Use(chiMiddleware.Logger)
 	router.Use(chiMiddleware.Recoverer)
 	router.Use(chiMiddleware.RequestID)
-	router.Use(middleware.AuthMiddleware(client.NewIdentityClient(identityBaseURL)))
 
-	handler := rest.NewHandler(rbacService, tenantService, auditService, logger)
-	handler.RegisterRoutes(router)
+	// Public routes (no auth required)
+	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"healthy"}`))
+	})
+
+	// Protected routes (auth required)
+	router.Group(func(r chi.Router) {
+		r.Use(middleware.AuthMiddleware(client.NewIdentityClient(identityBaseURL)))
+		r.Mount("/api/v1/admin", rest.NewHandler(rbacService, tenantService, auditService, logger))
+	})
 
 	httpAddr := fmt.Sprintf(":%d", cfg.HTTP.Port)
 	httpServer := &http.Server{

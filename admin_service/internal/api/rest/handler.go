@@ -35,12 +35,13 @@ func NewHandler(
 	}
 }
 
-// RegisterRoutes registers all REST routes
+// RegisterRoutes registers all REST routes (including health check)
+// This maintains backward compatibility for tests
 func (h *Handler) RegisterRoutes(router *chi.Mux) {
 	// Health check
 	router.Get("/health", h.Health)
 
-	// API v1 routes
+	// API v1 routes (full paths for backward compatibility)
 	router.Get("/api/v1/admin/roles", h.ListRoles)
 	router.Post("/api/v1/admin/roles", h.CreateRole)
 	router.Get("/api/v1/admin/roles/{id}", h.GetRole)
@@ -59,6 +60,33 @@ func (h *Handler) RegisterRoutes(router *chi.Mux) {
 	router.Get("/api/v1/admin/users", h.ListUsers)
 	router.Put("/api/v1/admin/users/{id}/role", h.ChangeUserRole)
 	router.Put("/api/v1/admin/users/{id}/status", h.ChangeUserStatus)
+}
+
+// RegisterRoutesChi registers admin API routes (no health check)
+func (h *Handler) RegisterRoutesChi(router chi.Router) {
+	// Roles
+	router.Get("/roles", h.ListRoles)
+	router.Post("/roles", h.CreateRole)
+	router.Get("/roles/{id}", h.GetRole)
+	router.Put("/roles/{id}", h.UpdateRole)
+	router.Delete("/roles/{id}", h.DeleteRole)
+	router.Post("/roles/{id}/permissions", h.AssignPermissions)
+
+	// Tenants
+	router.Get("/tenants", h.ListTenants)
+	router.Post("/tenants", h.CreateTenant)
+	router.Get("/tenants/{id}", h.GetTenant)
+	router.Put("/tenants/{id}", h.UpdateTenant)
+	router.Put("/tenants/{id}/status", h.ChangeTenantStatus)
+	router.Put("/tenants/{id}/plan", h.ChangeTenantPlan)
+
+	// Audit logs
+	router.Get("/audit-logs", h.ListAuditLogs)
+
+	// Users
+	router.Get("/users", h.ListUsers)
+	router.Put("/users/{id}/role", h.ChangeUserRole)
+	router.Put("/users/{id}/status", h.ChangeUserStatus)
 }
 
 // ErrorResponse represents an error response
@@ -691,6 +719,13 @@ func (h *Handler) writeJSON(w http.ResponseWriter, status int, v interface{}) {
 
 func (h *Handler) writeError(w http.ResponseWriter, status int, message string) {
 	h.writeJSON(w, status, ErrorResponse{Error: message})
+}
+
+// ServeHTTP implements http.Handler
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	router := chi.NewMux()
+	h.RegisterRoutesChi(router)
+	router.ServeHTTP(w, r)
 }
 
 func isNotFound(err error) bool {
