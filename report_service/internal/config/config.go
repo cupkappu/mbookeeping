@@ -21,6 +21,20 @@ type Config struct {
 		MaxOpenConns int    `yaml:"max_open_conns"`
 		MaxIdleConns int    `yaml:"max_idle_conns"`
 	} `yaml:"database"`
+	JWT struct {
+		Secret string `yaml:"secret"`
+	} `yaml:"jwt"`
+	Services struct {
+		Transaction struct {
+			Addr string `yaml:"addr"`
+		} `yaml:"transaction"`
+		Journal struct {
+			Addr string `yaml:"addr"`
+		} `yaml:"journal"`
+		Category struct {
+			Addr string `yaml:"addr"`
+		} `yaml:"category"`
+	} `yaml:"services"`
 }
 
 func Load(path string) (*Config, error) {
@@ -51,5 +65,14 @@ func Load(path string) (*Config, error) {
 		cfg.Database.TablePrefix = "report_"
 	}
 
+	// Apply environment variable overrides
+	cfg.applyEnvOverrides()
+
 	return &cfg, nil
+}
+
+func (c *Config) applyEnvOverrides() {
+	if secret := os.Getenv("JWT_SECRET"); secret != "" {
+		c.JWT.Secret = secret
+	}
 }

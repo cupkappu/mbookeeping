@@ -20,14 +20,13 @@ func NewHandler(svc *service.CategoryService, logger *zap.Logger) *Handler {
 	return &Handler{svc: svc, logger: logger}
 }
 
-func (h *Handler) RegisterRoutes(router *chi.Mux) {
+func (h *Handler) RegisterRoutes(router chi.Router) {
 	router.Post("/api/v1/categories", h.CreateCategory)
 	router.Get("/api/v1/categories", h.ListCategories)
 	router.Get("/api/v1/categories/tree", h.ListCategoriesTree)
 	router.Get("/api/v1/categories/{id}", h.GetCategory)
 	router.Put("/api/v1/categories/{id}", h.UpdateCategory)
 	router.Delete("/api/v1/categories/{id}", h.DeleteCategory)
-	router.Get("/health", h.Health)
 }
 
 type CreateCategoryRequest struct {

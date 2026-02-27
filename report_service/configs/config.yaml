@@ -12,6 +12,9 @@ database:
   max_open_conns: 25
   max_idle_conns: 5
 
+jwt:
+  secret: "test-secret-key-for-testing-only"
+
 # Service connections
 services:
   transaction:
@@ -19,4 +22,4 @@ services:
   journal:
     addr: "journal_service:50052"
   category:
-    addr: "category_service:50055"
+    addr: "http://category_service:8080"

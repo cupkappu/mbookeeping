@@ -13,10 +13,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 	"github.com/mbookeeping/report_service/internal/api/rest"
 	"github.com/mbookeeping/report_service/internal/client"
 	"github.com/mbookeeping/report_service/internal/config"
+	mw "github.com/mbookeeping/report_service/internal/middleware"
 	"github.com/mbookeeping/report_service/internal/service"
 	"go.uber.org/zap"
 )
@@ -38,10 +38,20 @@ func main() {
 	}
 	defer logger.Sync()
 
-	// Initialize mock clients (in production, these would be real gRPC/REST clients)
-	txClient := client.NewMockTransactionClient()
+	// Initialize real clients
+	txClient, err := client.NewTransactionGRPCClient(cfg.Services.Transaction.Addr, logger)
+	if err != nil {
+		logger.Fatal("failed to create transaction client", zap.Error(err))
+	}
+	defer txClient.Close()
+
+	categoryClient, err := client.NewCategoryRESTClient(cfg.Services.Category.Addr, logger)
+	if err != nil {
+		logger.Fatal("failed to create category client", zap.Error(err))
+	}
+
+	// Journal client is not used currently but kept for future use
 	journalClient := client.NewMockJournalClient()
-	categoryClient := client.NewMockCategoryClient()
 
 	// Initialize service
 	svc := service.NewReportService(txClient, journalClient, categoryClient, logger)
@@ -56,11 +66,22 @@ func main() {
 	router.Use(middleware.RequestID)
 	router.Use(middleware.RealIP)
 
-	// Add tenant middleware
-	router.Use(tenantMiddleware)
+	// Initialize JWT validator
+	jwtValidator := mw.NewJWTValidator(cfg.JWT.Secret)
 
-	// Register routes
-	handler.RegisterRoutes(router)
+	// Create a sub-router for authenticated routes
+	router.Group(func(r chi.Router) {
+		// Apply JWT auth middleware to API routes
+		r.Use(jwtValidator.JWTAuthMiddleware)
+		handler.RegisterRoutes(r)
+	})
+
+	// Health check endpoint (no auth required)
+	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"healthy"}`))
+	})
 
 	// Create server
 	server := &http.Server{
@@ -97,18 +118,4 @@ func main() {
 	logger.Info("server exited")
 }
 
-// tenantMiddleware extracts tenant_id from header (in production, this would be done by auth middleware)
-func tenantMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tenantIDStr := r.Header.Get("X-Tenant-ID")
-		var tenantID uuid.UUID
-		if tenantIDStr == "" {
-			tenantID = uuid.MustParse("11111111-1111-1111-1111-111111111111") // Default for testing
-		} else {
-			tenantID = uuid.MustParse(tenantIDStr)
-		}
 
-		ctx := context.WithValue(r.Context(), "tenant_id", tenantID)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}

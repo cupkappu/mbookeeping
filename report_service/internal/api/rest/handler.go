@@ -60,12 +60,11 @@ func (h *Handler) writeErrorWithCode(w http.ResponseWriter, status int, code, me
 	h.writeJSON(w, status, APIError{Code: code, Message: message})
 }
 
-func (h *Handler) RegisterRoutes(router *chi.Mux) {
+func (h *Handler) RegisterRoutes(router chi.Router) {
 	router.Get("/api/v1/reports/summary", h.GetSummaryReport)
 	router.Get("/api/v1/reports/aa", h.GetAAReport)
 	router.Get("/api/v1/reports/trend", h.GetTrendReport)
 	router.Get("/api/v1/reports/by-category", h.GetByCategoryReport)
-	router.Get("/health", h.Health)
 }
 
 func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {

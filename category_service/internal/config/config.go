@@ -12,6 +12,12 @@ type Config struct {
 	App      AppConfig      `yaml:"app"`
 	Database DatabaseConfig `yaml:"database"`
 	Logging  LoggingConfig  `yaml:"logging"`
+	JWT      JWTConfig      `yaml:"jwt"`
+}
+
+type JWTConfig struct {
+	Secret string        `yaml:"secret"`
+	Expiry time.Duration `yaml:"expiry"`
 }
 
 type AppConfig struct {
@@ -78,7 +84,23 @@ func Load(path string) (*Config, error) {
 		cfg.App.Host = "0.0.0.0"
 	}
 
+	// Apply environment variable overrides
+	cfg.applyEnvOverrides()
+
 	return &cfg, nil
+}
+
+func (c *Config) applyEnvOverrides() {
+	if secret := os.Getenv("JWT_SECRET"); secret != "" {
+		c.JWT.Secret = secret
+	}
+}
+
+func (c *JWTConfig) GetExpiryDuration() time.Duration {
+	if c.Expiry == 0 {
+		return 24 * time.Hour
+	}
+	return c.Expiry
 }
 
 func (c *DatabaseConfig) GetDSN() string {
