@@ -96,3 +96,10 @@ docker-compose -f <service>/docker-compose.dev.yaml up -d
 - gRPC proto files: `{service}/api/proto/{service}/`
 - Test coverage reports generated in some services
 - `journal_service/TRASH/` contains deprecated files (see TRASH-FILES.md)
+
+## Active Technologies
+- Go 1.21+ (001-fix-security-audit-issues)
+- PostgreSQL (identity, transaction, social, category, report services), ClickHouse (journal service), Redis (rate service caching) (001-fix-security-audit-issues)
+
+## Recent Changes
+- 001-fix-security-audit-issues: Added Go 1.21+
