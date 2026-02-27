@@ -44,6 +44,7 @@ func (h *Handler) RegisterRoutes(router *chi.Mux) {
 	router.Post("/api/v1/auth/register", h.Register)
 	router.Post("/api/v1/auth/login", h.Login)
 	router.Get("/api/v1/auth/me", h.Me)
+	router.Get("/api/v1/auth/profile", h.Me)
 	router.Post("/api/v1/auth/validate", h.ValidateToken)
 
 	router.Get("/health", h.Health)
