@@ -27,6 +27,8 @@ export const useAuthStore = create<AuthStore>()(
         try {
           const response = await authApi.login(email, password);
           localStorage.setItem('token', response.token);
+          // Also set cookie for middleware access
+          document.cookie = `token=${response.token}; path=/; max-age=86400`;
           set({
             user: response.user,
             token: response.token,
@@ -44,7 +46,15 @@ export const useAuthStore = create<AuthStore>()(
         set({ loading: true });
         try {
           const response = await authApi.register(email, password);
-          // Registration returns user info but not token, so don't auto-login
+          // Save token if provided by backend
+          if (response.token) {
+            localStorage.setItem('token', response.token);
+            document.cookie = `token=${response.token}; path=/; max-age=86400`;
+            set({
+              token: response.token,
+              isAuthenticated: true,
+            });
+          }
           set({ loading: false });
         } catch (error) {
           set({ loading: false });
@@ -55,6 +65,8 @@ export const useAuthStore = create<AuthStore>()(
 
       logout: () => {
         localStorage.removeItem('token');
+        // Clear the cookie as well
+        document.cookie = 'token=; path=/; max-age=0';
         set({
           user: null,
           token: null,

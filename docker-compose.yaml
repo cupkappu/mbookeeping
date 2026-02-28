@@ -67,14 +67,15 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # journal_service (GraphQL :8080)
+  # journal_service (GraphQL :8081, gRPC :50052)
   journal_service:
     build:
       context: .
       dockerfile: journal_service/Dockerfile
     container_name: mbookeeping-journal-service
     ports:
-      - "8081:8080"
+      - "8081:8081"
+      - "50052:50052"
     environment:
       - CLICKHOUSE_HOST=clickhouse
       - CLICKHOUSE_PORT=9000
@@ -83,15 +84,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # identity_service (REST :8080, gRPC :50052)
+  # identity_service (REST :8082, gRPC :50053)
   identity_service:
     build:
       context: ./identity_service
       dockerfile: Dockerfile
     container_name: mbookeeping-identity-service
     ports:
-      - "8082:8080"
-      - "50052:50052"
+      - "8082:8082"
+      - "50053:50053"
+    volumes:
+      - ./identity_service/configs:/app/configs
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
@@ -120,23 +123,23 @@ services:
       - DB_PASSWORD=postgres
       - DB_NAME=mbookeeping
       - DB_TABLE_PREFIX=transaction_
-      - JOURNAL_SERVICE_ADDR=journal_service:50051
+      - JOURNAL_SERVICE_ADDR=journal_service:50052
       - RATE_SERVICE_ADDR=rate_service:50051
-      - IDENTITY_SERVICE_ADDR=identity_service:50052
+      - IDENTITY_SERVICE_ADDR=identity_service:50053
     depends_on:
       - identity_service
       - journal_service
       - rate_service
     restart: unless-stopped
 
-  # social_service (REST :8080, gRPC :50054)
+  # social_service (REST :8083, gRPC :50054)
   social_service:
     build:
       context: ./social_service
       dockerfile: Dockerfile
     container_name: mbookeeping-social-service
     ports:
-      - "8083:8080"
+      - "8083:8083"
       - "50054:50054"
     volumes:
       - ./social_service/configs:/app/configs
@@ -152,14 +155,14 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # category_service (REST :8080)
+  # category_service (REST :8084)
   category_service:
     build:
       context: ./category_service
       dockerfile: Dockerfile
     container_name: mbookeeping-category-service
     ports:
-      - "8084:8080"
+      - "8084:8084"
     volumes:
       - ./category_service/configs:/app/configs
     environment:
@@ -174,14 +177,16 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # report_service (REST :8080)
+  # report_service (REST :8085)
   report_service:
     build:
       context: ./report_service
       dockerfile: Dockerfile
     container_name: mbookeeping-report-service
     ports:
-      - "8085:8080"
+      - "8085:8085"
+    volumes:
+      - ./report_service/configs:/app/configs
     depends_on:
       - transaction_service
       - journal_service
@@ -197,7 +202,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://identity_service:8080
+      - NEXT_PUBLIC_API_URL=http://identity_service:8082
       - HOST=0.0.0.0
     depends_on:
       - identity_service

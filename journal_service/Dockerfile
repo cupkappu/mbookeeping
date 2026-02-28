@@ -27,6 +27,7 @@ WORKDIR /app
 COPY --from=builder /app/server .
 COPY --from=builder /app/configs/config.yaml ./configs/config.yaml
 
-EXPOSE 8080
+EXPOSE 8081
+EXPOSE 50052
 
 CMD ["./server"]

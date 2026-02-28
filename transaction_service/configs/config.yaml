@@ -15,7 +15,7 @@ database:
 
 # Journal Service gRPC Connection
 journal:
-  grpc_addr: "journal_service:50051"
+  grpc_addr: "journal_service:50052"
 
 # Rate Service gRPC Connection
 rate:
