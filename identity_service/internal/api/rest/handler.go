@@ -45,6 +45,8 @@ func (h *Handler) RegisterRoutes(router *chi.Mux) {
 	router.Post("/api/v1/auth/login", h.Login)
 	router.Get("/api/v1/auth/me", h.Me)
 	router.Get("/api/v1/auth/profile", h.Me)
+	router.Put("/api/v1/auth/profile", h.UpdateProfile)
+	router.Post("/api/v1/auth/change-password", h.ChangePassword)
 	router.Post("/api/v1/auth/validate", h.ValidateToken)
 
 	router.Get("/health", h.Health)
@@ -72,6 +74,17 @@ type TokenRequest struct {
 type AuthResponse struct {
 	User  interface{} `json:"user"`
 	Token string      `json:"token"`
+}
+
+// UpdateProfileRequest represents a profile update request
+type UpdateProfileRequest struct {
+	Email string `json:"email"`
+}
+
+// ChangePasswordRequest represents a password change request
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
 }
 
 // ErrorResponse represents an error response
@@ -206,36 +219,124 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // Me returns the current user info
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	// Extract token from Authorization header
-	token := extractToken(r)
-	if token == "" {
-		h.writeError(w, http.StatusUnauthorized, "no token provided")
-		return
-	}
-
-	claims, err := h.jwtService.ValidateToken(token)
+	user, err := h.getCurrentUser(r)
 	if err != nil {
-		h.writeError(w, http.StatusUnauthorized, "invalid token")
-		return
-	}
-
-	user, err := h.userRepo.GetByID(claims.UserID)
-	if err != nil {
-		if errors.Is(err, repository.ErrUserNotFound) {
-			h.writeError(w, http.StatusNotFound, "user not found")
-			return
-		}
-		h.logger.Error("failed to get user", zap.Error(err))
-		h.writeError(w, http.StatusInternalServerError, "failed to get user")
+		h.handleAuthError(w, err)
 		return
 	}
 
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{
-		"id":        user.ID,
-		"tenant_id": user.TenantID,
-		"email":     user.Email,
-		"status":    user.Status,
+		"id":         user.ID,
+		"tenant_id":  user.TenantID,
+		"email":      user.Email,
+		"status":     user.Status,
 		"created_at": user.CreatedAt,
+	})
+}
+
+// UpdateProfile updates the current user's profile
+func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	user, err := h.getCurrentUser(r)
+	if err != nil {
+		h.handleAuthError(w, err)
+		return
+	}
+
+	var req UpdateProfileRequest
+	if err := decodeJSON(r, &req); err != nil {
+		h.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if req.Email == "" {
+		h.writeError(w, http.StatusBadRequest, "email is required")
+		return
+	}
+
+	// Check if email is already taken by another user
+	if req.Email != user.Email {
+		existingUser, err := h.userRepo.GetByEmail(req.Email)
+		if err != nil && !errors.Is(err, repository.ErrUserNotFound) {
+			h.logger.Error("failed to check email availability", zap.Error(err))
+			h.writeError(w, http.StatusInternalServerError, "failed to update profile")
+			return
+		}
+		if existingUser != nil && existingUser.ID != user.ID {
+			h.writeError(w, http.StatusConflict, "email already in use")
+			return
+		}
+	}
+
+	// Update user
+	user.Email = req.Email
+	if err := h.userRepo.Update(user); err != nil {
+		h.logger.Error("failed to update user", zap.Error(err))
+		h.writeError(w, http.StatusInternalServerError, "failed to update profile")
+		return
+	}
+
+	h.logger.Info("profile updated", zap.String("user_id", user.ID))
+
+	h.writeJSON(w, http.StatusOK, map[string]interface{}{
+		"id":         user.ID,
+		"tenant_id":  user.TenantID,
+		"email":      user.Email,
+		"status":     user.Status,
+		"created_at": user.CreatedAt,
+	})
+}
+
+// ChangePassword changes the current user's password
+func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	user, err := h.getCurrentUser(r)
+	if err != nil {
+		h.handleAuthError(w, err)
+		return
+	}
+
+	var req ChangePasswordRequest
+	if err := decodeJSON(r, &req); err != nil {
+		h.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if req.CurrentPassword == "" || req.NewPassword == "" {
+		h.writeError(w, http.StatusBadRequest, "current_password and new_password are required")
+		return
+	}
+
+	// Validate new password strength
+	if err := validatePassword(req.NewPassword); err != nil {
+		h.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Verify current password
+	if err := service.CheckPassword(req.CurrentPassword, user.PasswordHash); err != nil {
+		h.writeError(w, http.StatusUnauthorized, "current password is incorrect")
+		return
+	}
+
+	// Hash new password
+	newPasswordHash, err := service.HashPassword(req.NewPassword, h.bcryptCost)
+	if err != nil {
+		h.logger.Error("failed to hash password", zap.Error(err))
+		h.writeError(w, http.StatusInternalServerError, "failed to change password")
+		return
+	}
+
+	// Update password
+	user.PasswordHash = newPasswordHash
+	if err := h.userRepo.Update(user); err != nil {
+		h.logger.Error("failed to update password", zap.Error(err))
+		h.writeError(w, http.StatusInternalServerError, "failed to change password")
+		return
+	}
+
+	h.logger.Info("password changed", zap.String("user_id", user.ID))
+
+	h.writeJSON(w, http.StatusOK, map[string]interface{}{
+		"message": "password changed successfully",
 	})
 }
 
@@ -276,6 +377,40 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 // Helper functions
 func decodeJSON(r *http.Request, v interface{}) error {
 	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// getCurrentUser extracts and validates the token, returning the current user
+func (h *Handler) getCurrentUser(r *http.Request) (*models.User, error) {
+	token := extractToken(r)
+	if token == "" {
+		return nil, errors.New("no token provided")
+	}
+
+	claims, err := h.jwtService.ValidateToken(token)
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := h.userRepo.GetByID(claims.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	return user, nil
+}
+
+// handleAuthError writes appropriate error response for authentication errors
+func (h *Handler) handleAuthError(w http.ResponseWriter, err error) {
+	if err.Error() == "no token provided" {
+		h.writeError(w, http.StatusUnauthorized, "no token provided")
+		return
+	}
+	if errors.Is(err, repository.ErrUserNotFound) {
+		h.writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	h.logger.Error("auth error", zap.Error(err))
+	h.writeError(w, http.StatusUnauthorized, "invalid token")
 }
 
 func (h *Handler) writeJSON(w http.ResponseWriter, status int, v interface{}) {
