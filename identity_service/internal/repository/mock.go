@@ -51,6 +51,17 @@ func (r *MockUserRepository) GetByEmail(email string) (*models.User, error) {
 	return nil, ErrUserNotFound
 }
 
+// Update updates an existing user (implements UserRepositoryInterface)
+func (r *MockUserRepository) Update(user *models.User) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.users[user.ID]; !ok {
+		return ErrUserNotFound
+	}
+	r.users[user.ID] = user
+	return nil
+}
+
 // MockTenantRepository is a mock implementation for testing
 type MockTenantRepository struct {
 	mu      sync.RWMutex
