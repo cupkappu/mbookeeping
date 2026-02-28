@@ -46,16 +46,15 @@ export const useAuthStore = create<AuthStore>()(
         set({ loading: true });
         try {
           const response = await authApi.register(email, password);
-          // Save token if provided by backend
-          if (response.token) {
-            localStorage.setItem('token', response.token);
-            document.cookie = `token=${response.token}; path=/; max-age=86400`;
-            set({
-              token: response.token,
-              isAuthenticated: true,
-            });
-          }
-          set({ loading: false });
+          localStorage.setItem('token', response.token);
+          // Also set cookie for middleware access
+          document.cookie = `token=${response.token}; path=/; max-age=86400`;
+          set({
+            user: response.user,
+            token: response.token,
+            isAuthenticated: true,
+            loading: false,
+          });
         } catch (error) {
           set({ loading: false });
           const errorMessage = error instanceof Error ? error.message : 'Registration failed';
