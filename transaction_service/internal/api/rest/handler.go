@@ -2,320 +2,527 @@ package rest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"github.com/mbookeeping/transaction_service/internal/models"
-	"github.com/mbookeeping/transaction_service/internal/repository"
-	"go.uber.org/zap"
+	"github.com/mbookeeping/transaction_service/internal/service"
+	"github.com/shopspring/decimal"
 )
 
-// Handler handles REST API requests for transactions
+// Handler handles REST API requests
 type Handler struct {
-	txRepo *repository.TransactionRepository
-	logger *zap.Logger
+	svc *service.TransactionService
 }
 
 // NewHandler creates a new REST handler
-func NewHandler(txRepo *repository.TransactionRepository, logger *zap.Logger) *Handler {
-	return &Handler{
-		txRepo: txRepo,
-		logger: logger,
-	}
+func NewHandler(svc *service.TransactionService) *Handler {
+	return &Handler{svc: svc}
 }
 
 // RegisterRoutes registers all REST routes
-func (h *Handler) RegisterRoutes(router *chi.Mux) {
-	router.Use(middleware.Logger)
-	router.Use(middleware.Recoverer)
-
-	router.Get("/api/v1/transactions", h.ListTransactions)
-	router.Post("/api/v1/transactions", h.CreateTransaction)
-	router.Get("/api/v1/transactions/{id}", h.GetTransaction)
-	router.Delete("/api/v1/transactions/{id}", h.DeleteTransaction)
-	router.Get("/api/v1/transactions/balance", h.GetBalance)
-
-	router.Get("/health", h.Health)
+func (h *Handler) RegisterRoutes(r chi.Router) {
+	r.Route("/api/v1/transactions", func(r chi.Router) {
+		r.Get("/balance", h.GetBalance)
+		r.Get("/monthly-stats", h.GetMonthlyStats)
+		r.Get("/{id}", h.GetTransaction)
+		r.Post("/", h.CreateTransaction)
+		r.Put("/{id}/complete", h.CompleteTransaction)
+		r.Delete("/{id}", h.DeleteTransaction)
+	})
 }
 
-// Response types
-type TransactionResponse struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	UserID      string    `json:"user_id"`
-	Type        string    `json:"type"`
-	Description string    `json:"description"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
-type TransactionDetailResponse struct {
-	ID          string         `json:"id"`
-	TenantID    string         `json:"tenant_id"`
-	UserID      string         `json:"user_id"`
-	Type        string         `json:"type"`
-	Description string         `json:"description"`
-	Status      string         `json:"status"`
-	Legs        []*LegResponse `json:"legs"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-}
-
-type LegResponse struct {
-	ID            string `json:"id"`
-	FromPartyType string `json:"from_party_type"`
-	FromPartyName string `json:"from_party_name"`
-	ToPartyType   string `json:"to_party_type"`
-	ToPartyName   string `json:"to_party_name"`
-	Amount        string `json:"amount"`
-	Currency      string `json:"currency"`
-	Direction     string `json:"direction"`
-}
-
+// CreateTransactionRequest represents a request to create a transaction
 type CreateTransactionRequest struct {
-	TenantID    string `json:"tenant_id"`
-	UserID      string `json:"user_id"`
-	Type        string `json:"type"`
-	Description string `json:"description"`
+	Type        string                 `json:"type"`
+	Description string                 `json:"description"`
+	Currency    string                 `json:"currency"`
+	Legs        []CreateLegRequest     `json:"legs"`
+	Metadata    *string                `json:"metadata,omitempty"`
 }
 
-type CreateExpenseRequest struct {
-	TenantID    string `json:"tenant_id"`
-	UserID      string `json:"user_id"`
-	Description string `json:"description"`
-	Amount      string `json:"amount"`
-	Currency    string `json:"currency"`
-	ToExternal  string `json:"to_external"`
+// CreateLegRequest represents a leg in the create request
+type CreateLegRequest struct {
+	FromPartyType   string    `json:"from_party_type"`
+	FromPartyUserID *string   `json:"from_party_user_id,omitempty"`
+	FromPartyName   string    `json:"from_party_name,omitempty"`
+	ToPartyType     string    `json:"to_party_type"`
+	ToPartyUserID   *string   `json:"to_party_user_id,omitempty"`
+	ToPartyName     string    `json:"to_party_name,omitempty"`
+	Amount          string    `json:"amount"`
+	Direction       string    `json:"direction"`
 }
 
-type CreateIncomeRequest struct {
-	TenantID    string `json:"tenant_id"`
-	UserID      string `json:"user_id"`
-	Description string `json:"description"`
-	Amount      string `json:"amount"`
-	Currency    string `json:"currency"`
+// TransactionResponse represents a transaction response
+type TransactionResponse struct {
+	ID          string            `json:"id"`
+	TenantID    string            `json:"tenant_id"`
+	UserID      string            `json:"user_id"`
+	Type        string            `json:"type"`
+	Description string            `json:"description"`
+	Status      string            `json:"status"`
+	Metadata    *string           `json:"metadata,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+	Legs        []LegResponse     `json:"legs,omitempty"`
 }
 
+// LegResponse represents a leg in the response
+type LegResponse struct {
+	ID            string    `json:"id"`
+	TransactionID string    `json:"transaction_id"`
+	FromParty     PartyResponse `json:"from_party"`
+	ToParty       PartyResponse `json:"to_party"`
+	Amount        string    `json:"amount"`
+	Currency      string    `json:"currency"`
+	Direction     string    `json:"direction"`
+	Status        string    `json:"status"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// PartyResponse represents a party in the response
+type PartyResponse struct {
+	Type   string  `json:"type"`
+	UserID *string `json:"user_id,omitempty"`
+	Name   string  `json:"name,omitempty"`
+}
+
+// BalanceResponse represents a balance response with detailed breakdown
 type BalanceResponse struct {
-	Balance string `json:"balance"`
+	Total   string `json:"total"`
+	Income  string `json:"income"`
+	Expense string `json:"expense"`
+	Pending string `json:"pending"`
 }
 
-type ErrorResponse struct {
-	Error string `json:"error"`
+// MonthlyStatsItem represents stats for a single month
+type MonthlyStatsItem struct {
+	Month   string `json:"month"`
+	Income  string `json:"income"`
+	Expense string `json:"expense"`
+	Net     string `json:"net"`
 }
 
-// Health returns service health status
-func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "healthy"})
+// MonthlyStatsResponse represents the monthly stats response
+type MonthlyStatsResponse struct {
+	Stats []MonthlyStatsItem `json:"stats"`
 }
 
-// ListTransactions lists transactions
-func (h *Handler) ListTransactions(w http.ResponseWriter, r *http.Request) {
-	tenantIDStr := r.URL.Query().Get("tenant_id")
-	userIDStr := r.URL.Query().Get("user_id")
-
-	tenantID, err := uuid.Parse(tenantIDStr)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid tenant_id")
-		return
-	}
-
-	txs, err := h.txRepo.List(r.Context(), tenantID, nil, nil)
-	if err != nil {
-		h.logger.Error("failed to list transactions", zap.Error(err))
-		h.writeError(w, http.StatusInternalServerError, "failed to list transactions")
-		return
-	}
-
-	// Filter by user if specified
-	responses := make([]TransactionResponse, 0, len(txs))
-	for _, tx := range txs {
-		if userIDStr == "" || tx.UserID.String() == userIDStr {
-			responses = append(responses, TransactionResponse{
-				ID:          tx.ID.String(),
-				TenantID:    tx.TenantID.String(),
-				UserID:      tx.UserID.String(),
-				Type:        string(tx.Type),
-				Description: tx.Description,
-				Status:      string(tx.Status),
-				CreatedAt:   tx.CreatedAt,
-			})
-		}
-	}
-
-	h.writeJSON(w, http.StatusOK, responses)
-}
-
-// CreateTransaction creates a new transaction
+// CreateTransaction handles creating a new transaction
 func (h *Handler) CreateTransaction(w http.ResponseWriter, r *http.Request) {
-	var req CreateTransactionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid request body")
+	// Extract tenant and user from context (set by auth middleware)
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	userIDStr := r.Header.Get("X-User-ID")
+
+	if tenantIDStr == "" || userIDStr == "" {
+		http.Error(w, `{"error": "missing tenant or user id"}`, http.StatusUnauthorized)
 		return
 	}
-
-	tenantID, err := uuid.Parse(req.TenantID)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid tenant_id")
-		return
-	}
-
-	userID, err := uuid.Parse(req.UserID)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid user_id")
-		return
-	}
-
-	// Create a simple transaction
-	tx := &models.Transaction{
-		ID:          uuid.New(),
-		TenantID:    tenantID,
-		UserID:      userID,
-		Type:        models.TransactionType(req.Type),
-		Description: req.Description,
-		Status:      models.TransactionStatusPending,
-		CreatedAt:   time.Now(),
-		UpdatedAt:   time.Now(),
-	}
-
-	if err := h.txRepo.Create(r.Context(), tx); err != nil {
-		h.logger.Error("failed to create transaction", zap.Error(err))
-		h.writeError(w, http.StatusInternalServerError, "failed to create transaction")
-		return
-	}
-
-	h.writeJSON(w, http.StatusCreated, TransactionResponse{
-		ID:          tx.ID.String(),
-		TenantID:    tx.TenantID.String(),
-		UserID:      tx.UserID.String(),
-		Type:        string(tx.Type),
-		Description: tx.Description,
-		Status:      string(tx.Status),
-		CreatedAt:   tx.CreatedAt,
-	})
-}
-
-// GetTransaction gets a transaction by ID
-func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	txID, err := uuid.Parse(id)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid transaction id")
-		return
-	}
-
-	tenantIDStr := r.URL.Query().Get("tenant_id")
-	tenantID, err := uuid.Parse(tenantIDStr)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid tenant_id")
-		return
-	}
-
-	tx, err := h.txRepo.GetByID(r.Context(), tenantID, txID)
-	if err != nil {
-		h.writeError(w, http.StatusNotFound, "transaction not found")
-		return
-	}
-
-	if tx == nil {
-		h.writeError(w, http.StatusNotFound, "transaction not found")
-		return
-	}
-
-	legs := make([]*LegResponse, 0, len(tx.Legs))
-	for _, leg := range tx.Legs {
-		legs = append(legs, &LegResponse{
-			ID:            leg.ID.String(),
-			FromPartyType: string(leg.FromParty.Type),
-			FromPartyName: leg.FromParty.Name,
-			ToPartyType:   string(leg.ToParty.Type),
-			ToPartyName:   leg.ToParty.Name,
-			Amount:        leg.Amount.String(),
-			Currency:      leg.Currency,
-			Direction:     string(leg.Direction),
-		})
-	}
-
-	h.writeJSON(w, http.StatusOK, TransactionDetailResponse{
-		ID:          tx.ID.String(),
-		TenantID:    tx.TenantID.String(),
-		UserID:      tx.UserID.String(),
-		Type:        string(tx.Type),
-		Description: tx.Description,
-		Status:      string(tx.Status),
-		Legs:        legs,
-		CreatedAt:   tx.CreatedAt,
-		UpdatedAt:   tx.UpdatedAt,
-	})
-}
-
-// DeleteTransaction deletes a transaction
-func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	txID, err := uuid.Parse(id)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid transaction id")
-		return
-	}
-
-	tenantIDStr := r.URL.Query().Get("tenant_id")
-	tenantID, err := uuid.Parse(tenantIDStr)
-	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid tenant_id")
-		return
-	}
-
-	// Update status to cancelled instead of hard delete
-	_ = tenantID // tenantID is used for authorization in production
-	if err := h.txRepo.UpdateStatus(r.Context(), txID, models.TransactionStatusCancelled); err != nil {
-		h.logger.Error("failed to delete transaction", zap.Error(err))
-		h.writeError(w, http.StatusInternalServerError, "failed to delete transaction")
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// GetBalance gets the user's balance
-func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	tenantIDStr := r.URL.Query().Get("tenant_id")
-	userIDStr := r.URL.Query().Get("user_id")
 
 	tenantID, err := uuid.Parse(tenantIDStr)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid tenant_id")
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
 		return
 	}
 
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid user_id")
+		http.Error(w, `{"error": "invalid user id"}`, http.StatusBadRequest)
 		return
 	}
 
-	balance, err := h.txRepo.GetBalanceByUser(r.Context(), tenantID, userID)
+	var req CreateTransactionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error": "invalid request: %s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+
+	// Convert request to service input
+	legs := make([]service.CreateLegInput, len(req.Legs))
+	for i, leg := range req.Legs {
+		amount, err := decimal.NewFromString(leg.Amount)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error": "invalid amount: %s"}`, err.Error()), http.StatusBadRequest)
+			return
+		}
+
+		var fromUserID, toUserID *uuid.UUID
+		if leg.FromPartyUserID != nil && *leg.FromPartyUserID != "" {
+			uid, err := uuid.Parse(*leg.FromPartyUserID)
+			if err != nil {
+				http.Error(w, fmt.Sprintf(`{"error": "invalid from_party_user_id"}`), http.StatusBadRequest)
+				return
+			}
+			fromUserID = &uid
+		}
+		if leg.ToPartyUserID != nil && *leg.ToPartyUserID != "" {
+			uid, err := uuid.Parse(*leg.ToPartyUserID)
+			if err != nil {
+				http.Error(w, fmt.Sprintf(`{"error": "invalid to_party_user_id"}`), http.StatusBadRequest)
+				return
+			}
+			toUserID = &uid
+		}
+
+		legs[i] = service.CreateLegInput{
+			FromPartyType:   models.PartyType(leg.FromPartyType),
+			FromPartyUserID: fromUserID,
+			FromPartyName:   leg.FromPartyName,
+			ToPartyType:     models.PartyType(leg.ToPartyType),
+			ToPartyUserID:   toUserID,
+			ToPartyName:     leg.ToPartyName,
+			Amount:          amount,
+			Direction:       models.Direction(leg.Direction),
+		}
+	}
+
+	input := service.CreateTransactionInput{
+		Type:        models.TransactionType(req.Type),
+		Description: req.Description,
+		Currency:    req.Currency,
+		Legs:        legs,
+		Metadata:    req.Metadata,
+	}
+
+	tx, err := h.svc.Create(r.Context(), tenantID, userID, input)
 	if err != nil {
-		h.logger.Error("failed to get balance", zap.Error(err))
-		h.writeError(w, http.StatusInternalServerError, "failed to get balance")
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
 
-	h.writeJSON(w, http.StatusOK, BalanceResponse{
-		Balance: balance.String(),
-	})
-}
-
-// Helper functions
-func (h *Handler) writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(transactionToResponse(tx))
 }
 
-func (h *Handler) writeError(w http.ResponseWriter, status int, message string) {
-	h.writeJSON(w, status, ErrorResponse{Error: message})
+// GetTransaction retrieves a transaction by ID
+func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	if tenantIDStr == "" {
+		http.Error(w, `{"error": "missing tenant id"}`, http.StatusUnauthorized)
+		return
+	}
+
+	tenantID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
+		return
+	}
+
+	txIDStr := chi.URLParam(r, "id")
+	txID, err := uuid.Parse(txIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid transaction id"}`, http.StatusBadRequest)
+		return
+	}
+
+	tx, err := h.svc.GetByID(r.Context(), tenantID, txID)
+	if err != nil {
+		if err == service.ErrTransactionNotFound {
+			http.Error(w, `{"error": "transaction not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(transactionToResponse(tx))
+}
+
+// GetBalance returns the balance breakdown for a user
+func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	userIDStr := r.Header.Get("X-User-ID")
+
+	if tenantIDStr == "" || userIDStr == "" {
+		http.Error(w, `{"error": "missing tenant or user id"}`, http.StatusUnauthorized)
+		return
+	}
+
+	tenantID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
+		return
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid user id"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Get all transactions for the user to compute detailed balance
+	transactions, err := h.svc.List(r.Context(), tenantID, nil, nil)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	var income, expense, pending decimal.Decimal
+
+	for _, tx := range transactions {
+		for _, leg := range tx.Legs {
+			// Check if user is involved in this leg
+			isFromUser := leg.FromParty.UserID != nil && *leg.FromParty.UserID == userID
+			isToUser := leg.ToParty.UserID != nil && *leg.ToParty.UserID == userID
+
+			if !isFromUser && !isToUser {
+				continue
+			}
+
+			switch leg.Direction {
+			case models.DirectionIncome:
+				if isToUser {
+					if tx.Status == models.TransactionStatusPending {
+						pending = pending.Add(leg.Amount)
+					} else if tx.Status == models.TransactionStatusCompleted {
+						income = income.Add(leg.Amount)
+					}
+				}
+			case models.DirectionExpense:
+				if isFromUser {
+					if tx.Status == models.TransactionStatusPending {
+						pending = pending.Sub(leg.Amount)
+					} else if tx.Status == models.TransactionStatusCompleted {
+						expense = expense.Add(leg.Amount)
+					}
+				}
+			}
+		}
+	}
+
+	total := income.Sub(expense)
+
+	response := BalanceResponse{
+		Total:   total.String(),
+		Income:  income.String(),
+		Expense: expense.String(),
+		Pending: pending.String(),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// GetMonthlyStats returns monthly aggregated income and expense stats
+func (h *Handler) GetMonthlyStats(w http.ResponseWriter, r *http.Request) {
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	userIDStr := r.Header.Get("X-User-ID")
+
+	if tenantIDStr == "" || userIDStr == "" {
+		http.Error(w, `{"error": "missing tenant or user id"}`, http.StatusUnauthorized)
+		return
+	}
+
+	tenantID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
+		return
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid user id"}`, http.StatusBadRequest)
+		return
+	}
+
+	// Get all transactions for the user
+	transactions, err := h.svc.List(r.Context(), tenantID, nil, nil)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	// Aggregate by month
+	monthlyData := make(map[string]*MonthlyStatsItem)
+
+	for _, tx := range transactions {
+		if tx.Status != models.TransactionStatusCompleted {
+			continue
+		}
+
+		monthKey := tx.CreatedAt.Format("2006-01")
+
+		if _, exists := monthlyData[monthKey]; !exists {
+			monthlyData[monthKey] = &MonthlyStatsItem{
+				Month:   monthKey,
+				Income:  "0",
+				Expense: "0",
+				Net:     "0",
+			}
+		}
+
+		stats := monthlyData[monthKey]
+		income, _ := decimal.NewFromString(stats.Income)
+		expense, _ := decimal.NewFromString(stats.Expense)
+
+		for _, leg := range tx.Legs {
+			isFromUser := leg.FromParty.UserID != nil && *leg.FromParty.UserID == userID
+			isToUser := leg.ToParty.UserID != nil && *leg.ToParty.UserID == userID
+
+			switch leg.Direction {
+			case models.DirectionIncome:
+				if isToUser {
+					income = income.Add(leg.Amount)
+				}
+			case models.DirectionExpense:
+				if isFromUser {
+					expense = expense.Add(leg.Amount)
+				}
+			}
+		}
+
+		stats.Income = income.String()
+		stats.Expense = expense.String()
+		stats.Net = income.Sub(expense).String()
+	}
+
+	// Convert map to slice
+	stats := make([]MonthlyStatsItem, 0, len(monthlyData))
+	for _, item := range monthlyData {
+		stats = append(stats, *item)
+	}
+
+	response := MonthlyStatsResponse{Stats: stats}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// CompleteTransaction marks a transaction as completed
+func (h *Handler) CompleteTransaction(w http.ResponseWriter, r *http.Request) {
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	if tenantIDStr == "" {
+		http.Error(w, `{"error": "missing tenant id"}`, http.StatusUnauthorized)
+		return
+	}
+
+	tenantID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
+		return
+	}
+
+	txIDStr := chi.URLParam(r, "id")
+	txID, err := uuid.Parse(txIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid transaction id"}`, http.StatusBadRequest)
+		return
+	}
+
+	tx, err := h.svc.Complete(r.Context(), tenantID, txID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(transactionToResponse(tx))
+}
+
+// DeleteTransaction cancels a transaction (with tenant ownership verification)
+func (h *Handler) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
+	tenantIDStr := r.Header.Get("X-Tenant-ID")
+	if tenantIDStr == "" {
+		http.Error(w, `{"error": "missing tenant id"}`, http.StatusUnauthorized)
+		return
+	}
+
+	tenantID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid tenant id"}`, http.StatusBadRequest)
+		return
+	}
+
+	txIDStr := chi.URLParam(r, "id")
+	txID, err := uuid.Parse(txIDStr)
+	if err != nil {
+		http.Error(w, `{"error": "invalid transaction id"}`, http.StatusBadRequest)
+		return
+	}
+
+	// First, verify the transaction exists and belongs to the tenant
+	tx, err := h.svc.GetByID(r.Context(), tenantID, txID)
+	if err != nil {
+		if err == service.ErrTransactionNotFound {
+			http.Error(w, `{"error": "transaction not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	// Verify tenant ownership
+	if tx.TenantID != tenantID {
+		http.Error(w, `{"error": "transaction not found"}`, http.StatusNotFound)
+		return
+	}
+
+	// Cancel the transaction
+	tx, err = h.svc.Cancel(r.Context(), tenantID, txID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(transactionToResponse(tx))
+}
+
+// Helper function to convert transaction model to response
+func transactionToResponse(tx *models.Transaction) *TransactionResponse {
+	legs := make([]LegResponse, len(tx.Legs))
+	for i, leg := range tx.Legs {
+		legs[i] = legToResponse(leg)
+	}
+
+	return &TransactionResponse{
+		ID:          tx.ID.String(),
+		TenantID:    tx.TenantID.String(),
+		UserID:      tx.UserID.String(),
+		Type:        string(tx.Type),
+		Description: tx.Description,
+		Status:      string(tx.Status),
+		Metadata:    tx.Metadata,
+		CreatedAt:   tx.CreatedAt,
+		UpdatedAt:   tx.UpdatedAt,
+		Legs:        legs,
+	}
+}
+
+// Helper function to convert leg model to response
+func legToResponse(leg *models.Leg) LegResponse {
+	var fromUserID, toUserID *string
+	if leg.FromParty.UserID != nil {
+		s := leg.FromParty.UserID.String()
+		fromUserID = &s
+	}
+	if leg.ToParty.UserID != nil {
+		s := leg.ToParty.UserID.String()
+		toUserID = &s
+	}
+
+	return LegResponse{
+		ID:            leg.ID.String(),
+		TransactionID: leg.TransactionID.String(),
+		FromParty: PartyResponse{
+			Type:   string(leg.FromParty.Type),
+			UserID: fromUserID,
+			Name:   leg.FromParty.Name,
+		},
+		ToParty: PartyResponse{
+			Type:   string(leg.ToParty.Type),
+			UserID: toUserID,
+			Name:   leg.ToParty.Name,
+		},
+		Amount:    leg.Amount.String(),
+		Currency:  leg.Currency,
+		Direction: string(leg.Direction),
+		Status:    string(leg.Status),
+		CreatedAt: leg.CreatedAt,
+	}
 }

@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	_ "github.com/lib/pq"
 	"github.com/mbookeeping/transaction_service/api/proto/transaction"
 	grpchandler "github.com/mbookeeping/transaction_service/internal/api/grpchandler"
-	resthandler "github.com/mbookeeping/transaction_service/internal/api/rest"
+	"github.com/mbookeeping/transaction_service/internal/api/rest"
+	"github.com/mbookeeping/transaction_service/internal/client"
 	"github.com/mbookeeping/transaction_service/internal/config"
 	"github.com/mbookeeping/transaction_service/internal/repository"
 	"github.com/mbookeeping/transaction_service/internal/service"
@@ -68,8 +70,54 @@ func main() {
 		log.Fatalf("failed to initialize schema: %v", err)
 	}
 
-	// Initialize service (journal and rate clients are nil for now - real implementation would connect them)
-	txService := service.NewTransactionService(txRepo, nil, nil, logger)
+	// Initialize journal client
+	var journalClient service.JournalClient
+	if cfg.Journal.GRPCAddr != "" {
+		journalClient, err = client.NewJournalClient(cfg.Journal.GRPCAddr)
+		if err != nil {
+			logger.Warn("failed to connect to journal service, continuing without journal integration", zap.Error(err))
+		}
+	}
+
+	// Initialize rate client
+	var rateClient service.RateClient
+	if cfg.Rate.GRPCAddr != "" {
+		rateClient, err = client.NewRateClient(cfg.Rate.GRPCAddr)
+		if err != nil {
+			logger.Warn("failed to connect to rate service, continuing without rate conversion", zap.Error(err))
+		}
+	}
+
+	// Initialize service with real clients
+	txService := service.NewTransactionService(txRepo, journalClient, rateClient, logger)
+
+	// Initialize REST handler
+	restHandler := rest.NewHandler(txService)
+
+	// Setup REST router
+	r := chi.NewRouter()
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Timeout(60 * time.Second))
+
+	// Register REST routes
+	restHandler.RegisterRoutes(r)
+
+	// Start REST server in a goroutine
+	restAddr := fmt.Sprintf(":%d", cfg.App.HTTPPort)
+	httpServer := &http.Server{
+		Addr:         restAddr,
+		Handler:      r,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 15 * time.Second,
+	}
+
+	go func() {
+		logger.Info("starting REST server", zap.String("addr", restAddr))
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("REST server error", zap.Error(err))
+		}
+	}()
 
 	// Initialize gRPC server
 	grpcServer := grpc.NewServer()
@@ -81,60 +129,30 @@ func main() {
 	// Enable reflection for debugging
 	reflection.Register(grpcServer)
 
-	// Initialize REST handler
-	restHandler := resthandler.NewHandler(txRepo, logger)
-	router := chi.NewMux()
-	restHandler.RegisterRoutes(router)
-
 	// Start gRPC server
 	grpcAddr := fmt.Sprintf(":%d", cfg.App.GRPCPort)
-	grpcLis, err := net.Listen("tcp", grpcAddr)
+	lis, err := net.Listen("tcp", grpcAddr)
 	if err != nil {
 		log.Fatalf("failed to listen for gRPC: %v", err)
 	}
 
-	// Start HTTP server
-	httpAddr := fmt.Sprintf(":%d", cfg.App.HTTPPort)
-	httpServer := &http.Server{
-		Addr:         httpAddr,
-		Handler:      router,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-	}
-
 	// Graceful shutdown
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-
 	go func() {
-		logger.Info("starting gRPC server", zap.String("addr", grpcAddr))
-		if err := grpcServer.Serve(grpcLis); err != nil {
-			log.Fatalf("gRPC server failed: %v", err)
-		}
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+		<-sigCh
+
+		// Shutdown REST server
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		httpServer.Shutdown(shutdownCtx)
+
+		// Stop gRPC server
+		grpcServer.GracefulStop()
 	}()
 
-	go func() {
-		logger.Info("starting HTTP server", zap.String("addr", httpAddr))
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("HTTP server failed: %v", err)
-		}
-	}()
-
-	logger.Info("transaction service started",
-		zap.String("grpc_addr", grpcAddr),
-		zap.String("http_addr", httpAddr))
-
-	<-quit
-	logger.Info("shutting down servers...")
-
-	// Graceful shutdown
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := httpServer.Shutdown(ctx); err != nil {
-		logger.Error("HTTP server shutdown error", zap.Error(err))
+	logger.Info("starting transaction service", zap.String("rest_addr", restAddr), zap.String("grpc_addr", grpcAddr))
+	if err := grpcServer.Serve(lis); err != nil {
+		log.Fatalf("failed to serve: %v", err)
 	}
-	grpcServer.GracefulStop()
-
-	logger.Info("servers stopped")
 }
