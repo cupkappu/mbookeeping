@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mbookeeping/category_service/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,10 +34,12 @@ func TestCategory_CRUD(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(body)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -59,10 +62,12 @@ func TestCategory_CRUD(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(body)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -71,9 +76,11 @@ func TestCategory_CRUD(t *testing.T) {
 	})
 
 	t.Run("list categories", func(t *testing.T) {
+		token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("GET", categoryBaseURL+"/api/v1/categories", nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -94,10 +101,12 @@ func TestCategory_CRUD(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(body)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -109,8 +118,7 @@ func TestCategory_CRUD(t *testing.T) {
 
 		// Then get it
 		req, _ = http.NewRequest("GET", categoryBaseURL+"/api/v1/categories/"+categoryID, nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		resp, err = client.Do(req)
 		require.NoError(t, err)
@@ -129,10 +137,12 @@ func TestCategory_CRUD(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(body)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -151,8 +161,7 @@ func TestCategory_CRUD(t *testing.T) {
 
 		req, _ = http.NewRequest("PUT", categoryBaseURL+"/api/v1/categories/"+categoryID, bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		resp, err = client.Do(req)
 		require.NoError(t, err)
@@ -171,10 +180,12 @@ func TestCategory_CRUD(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(body)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -186,8 +197,7 @@ func TestCategory_CRUD(t *testing.T) {
 
 		// Delete
 		req, _ = http.NewRequest("DELETE", categoryBaseURL+"/api/v1/categories/"+categoryID, nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		resp, err = client.Do(req)
 		require.NoError(t, err)
@@ -195,8 +205,7 @@ func TestCategory_CRUD(t *testing.T) {
 
 		// Verify deleted
 		req, _ = http.NewRequest("GET", categoryBaseURL+"/api/v1/categories/"+categoryID, nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		resp, err = client.Do(req)
 		require.NoError(t, err)
@@ -216,10 +225,12 @@ func TestCategory_Hierarchy(t *testing.T) {
 		}
 		jsonBody, _ := json.Marshal(parentBody)
 
+			token, err := testutil.GenerateTestToken(userID, tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("POST", categoryBaseURL+"/api/v1/categories", bytes.NewBuffer(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", tenantID.String())
-		req.Header.Set("X-User-ID", userID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)

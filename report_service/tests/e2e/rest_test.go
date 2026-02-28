@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mbookeeping/report_service/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,8 +20,11 @@ func TestReport_Summary(t *testing.T) {
 	tenantID := uuid.New()
 
 	t.Run("get summary report", func(t *testing.T) {
+			token, err := testutil.GenerateTestToken(uuid.New(), tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/summary?period=2024-01", nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -53,8 +57,11 @@ func TestReport_AA(t *testing.T) {
 	tenantID := uuid.New()
 
 	t.Run("get AA report", func(t *testing.T) {
+		token, err := testutil.GenerateTestToken(uuid.New(), tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/aa?period=2024-01", nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -91,8 +98,11 @@ func TestReport_Trend(t *testing.T) {
 	tenantID := uuid.New()
 
 	t.Run("get trend report", func(t *testing.T) {
+		token, err := testutil.GenerateTestToken(uuid.New(), tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/trend?period=2024-01&months=3", nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -133,8 +143,11 @@ func TestReport_ByCategory(t *testing.T) {
 	tenantID := uuid.New()
 
 	t.Run("get by-category report for expenses", func(t *testing.T) {
+		token, err := testutil.GenerateTestToken(uuid.New(), tenantID)
+		require.NoError(t, err)
+
 		req, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/by-category?period=2024-01&type=EXPENSE", nil)
-		req.Header.Set("X-Tenant-ID", tenantID.String())
+		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -197,8 +210,9 @@ func TestReport_TenantIsolation(t *testing.T) {
 	tenantID2 := uuid.New()
 
 	// Create reports for tenant 1
+	token1, _ := testutil.GenerateTestToken(uuid.New(), tenantID1)
 	req1, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/summary?period=2024-01", nil)
-	req1.Header.Set("X-Tenant-ID", tenantID1.String())
+	req1.Header.Set("Authorization", "Bearer "+token1)
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp1, err := client.Do(req1)
@@ -206,8 +220,9 @@ func TestReport_TenantIsolation(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp1.StatusCode)
 
 	// Create reports for tenant 2
+	token2, _ := testutil.GenerateTestToken(uuid.New(), tenantID2)
 	req2, _ := http.NewRequest("GET", reportBaseURL+"/api/v1/reports/summary?period=2024-01", nil)
-	req2.Header.Set("X-Tenant-ID", tenantID2.String())
+	req2.Header.Set("Authorization", "Bearer "+token2)
 
 	resp2, err := client.Do(req2)
 	require.NoError(t, err)

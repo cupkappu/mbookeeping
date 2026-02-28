@@ -12,9 +12,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 	"github.com/mbookeeping/category_service/internal/api/rest"
 	"github.com/mbookeeping/category_service/internal/config"
+	mw "github.com/mbookeeping/category_service/internal/middleware"
 	"github.com/mbookeeping/category_service/internal/repository"
 	"github.com/mbookeeping/category_service/internal/service"
 	"go.uber.org/zap"
@@ -58,28 +58,27 @@ func main() {
 	restHandler := rest.NewHandler(categorySvc, logger)
 	router := chi.NewMux()
 
-	// Add middleware for tenant and user context
+	// Add middleware
 	router.Use(middleware.RequestID)
-	router.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantIDStr := r.Header.Get("X-Tenant-ID")
-			userIDStr := r.Header.Get("X-User-ID")
+	router.Use(middleware.Logger)
+	router.Use(middleware.Recoverer)
 
-			var tenantID, userID uuid.UUID
-			if tenantIDStr != "" {
-				tenantID = uuid.MustParse(tenantIDStr)
-			}
-			if userIDStr != "" {
-				userID = uuid.MustParse(userIDStr)
-			}
+	// Initialize JWT validator
+	jwtValidator := mw.NewJWTValidator(cfg.JWT.Secret)
 
-			ctx := context.WithValue(r.Context(), "tenant_id", tenantID)
-			ctx = context.WithValue(ctx, "user_id", userID)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+	// Create a sub-router for authenticated routes
+	router.Group(func(r chi.Router) {
+		// Apply JWT auth middleware to API routes
+		r.Use(jwtValidator.JWTAuthMiddleware)
+		restHandler.RegisterRoutes(r)
 	})
 
-	restHandler.RegisterRoutes(router)
+	// Health check endpoint (no auth required)
+	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"healthy"}`))
+	})
 
 	httpAddr := fmt.Sprintf("%s:%d", cfg.App.Host, cfg.App.HTTPPort)
 	httpServer := &http.Server{
