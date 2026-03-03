@@ -1,0 +1,16 @@
+{{- if .Values.reportService.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-report-service-config
+  labels:
+    {{- include "mbookeeping.reportService.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    http:
+      port: {{ .Values.reportService.config.http.port }}
+    services:
+      transaction_url: "http://{{ include "mbookeeping.fullname" . }}-transaction-service:{{ .Values.transactionService.service.restPort }}"
+      journal_url: "http://{{ include "mbookeeping.fullname" . }}-journal-service:{{ .Values.journalService.service.graphqlPort }}"
+      category_url: "http://{{ include "mbookeeping.fullname" . }}-category-service:{{ .Values.categoryService.service.port }}"
+{{- end }}

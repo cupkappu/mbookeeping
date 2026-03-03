@@ -1,0 +1,80 @@
+{{- if .Values.rateService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-rate-service
+  labels:
+    {{- include "mbookeeping.rateService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.rateService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.rateService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.rateService.selectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: rate-service
+          image: "{{ .Values.rateService.image.repository }}:{{ .Values.rateService.image.tag }}"
+          imagePullPolicy: {{ .Values.rateService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.rateService.config.http.port }}
+              protocol: TCP
+            - name: grpc
+              containerPort: {{ .Values.rateService.config.grpc.port }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: REDIS_ADDR
+              value: {{ .Values.rateService.config.redis.addr }}
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.rateService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-rate-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-rate-service
+  labels:
+    {{- include "mbookeeping.rateService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.rateService.service.type }}
+  ports:
+    - port: {{ .Values.rateService.service.restPort }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    - port: {{ .Values.rateService.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+      name: grpc
+  selector:
+    {{- include "mbookeeping.rateService.selectorLabels" . | nindent 4 }}
+{{- end }}

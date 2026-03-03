@@ -78,7 +78,7 @@ func (r *JournalEntryRepository) CreateLine(ctx context.Context, line *models.Jo
 func (r *JournalEntryRepository) GetByID(ctx context.Context, id string) (*models.JournalEntry, error) {
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, date, description, status, dr_total, cr_total, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		WHERE id = ? AND tenant_id = ?
 	`, r.entriesTable())
 
@@ -122,7 +122,7 @@ func (r *JournalEntryRepository) List(ctx context.Context, filter JournalEntryFi
 
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, date, description, status, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		%s
 		ORDER BY date DESC, created_at DESC
 	`, r.entriesTable(), whereClause)
@@ -159,12 +159,12 @@ type JournalEntryFilter struct {
 func (r *JournalEntryRepository) GetLinesByEntryID(ctx context.Context, entryID string) ([]*models.JournalLine, error) {
 	query := fmt.Sprintf(`
 		SELECT id, entry_id, account_id, direction, amount, currency, created_at
-		FROM %s
-		WHERE entry_id = ?
+		FROM %s FINAL
+		WHERE entry_id = ? AND tenant_id = ?
 		ORDER BY created_at
 	`, r.linesTable())
 
-	rows, err := r.repo.DB().Query(ctx, query, entryID)
+	rows, err := r.repo.DB().Query(ctx, query, entryID, r.repo.TenantID())
 	if err != nil {
 		return nil, err
 	}

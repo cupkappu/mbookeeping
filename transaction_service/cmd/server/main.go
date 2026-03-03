@@ -22,6 +22,7 @@ import (
 	"github.com/mbookeeping/transaction_service/internal/config"
 	"github.com/mbookeeping/transaction_service/internal/repository"
 	"github.com/mbookeeping/transaction_service/internal/service"
+	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -32,9 +33,15 @@ func loadConfig(path string) (*config.Config, error) {
 }
 
 func main() {
-	logger, _ := zap.NewProduction()
+	logger, err := zap.NewProduction()
+	if err != nil {
+		log.Fatalf("Failed to initialize logger: %v", err)
+	}
 	if os.Getenv("DEBUG") == "1" {
-		logger, _ = zap.NewDevelopment()
+		logger, err = zap.NewDevelopment()
+		if err != nil {
+			log.Fatalf("Failed to initialize development logger: %v", err)
+		}
 	}
 	defer logger.Sync()
 
@@ -119,8 +126,22 @@ func main() {
 		}
 	}()
 
-	// Initialize gRPC server
-	grpcServer := grpc.NewServer()
+	// Initialize JWT auth
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		logger.Fatal("JWT_SECRET environment variable is required")
+	}
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	if err != nil {
+		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
+	}
+	authInterceptor := security.NewAuthInterceptor(jwtManager, nil)
+
+	// Initialize gRPC server with auth interceptor
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(authInterceptor.Unary()),
+		grpc.StreamInterceptor(authInterceptor.Stream()),
+	)
 
 	// Register transaction service
 	txServer := grpchandler.NewTransactionServer(txService, logger)

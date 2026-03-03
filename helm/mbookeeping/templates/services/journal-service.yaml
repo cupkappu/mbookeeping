@@ -1,0 +1,99 @@
+{{- if .Values.journalService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-journal-service
+  labels:
+    {{- include "mbookeeping.journalService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.journalService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.journalService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.journalService.selectorLabels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-clickhouse
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z clickhouse 9000; do
+                echo "Waiting for ClickHouse..."
+                sleep 2
+              done
+      containers:
+        - name: journal-service
+          image: "{{ .Values.journalService.image.repository }}:{{ .Values.journalService.image.tag }}"
+          imagePullPolicy: {{ .Values.journalService.image.pullPolicy }}
+          ports:
+            - name: graphql
+              containerPort: {{ .Values.journalService.config.app.port }}
+              protocol: TCP
+            - name: grpc
+              containerPort: {{ .Values.journalService.config.app.grpc_port }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: CLICKHOUSE_HOST
+              value: {{ .Values.journalService.config.clickhouse.host }}
+            - name: CLICKHOUSE_PORT
+              value: "{{ .Values.journalService.config.clickhouse.port }}"
+            - name: CLICKHOUSE_DATABASE
+              value: {{ .Values.journalService.config.clickhouse.database }}
+            - name: CLICKHOUSE_USERNAME
+              value: {{ .Values.journalService.config.clickhouse.username }}
+            - name: CLICKHOUSE_PASSWORD
+              value: {{ .Values.journalService.config.clickhouse.password }}
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.journalService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: graphql
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: graphql
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-journal-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-journal-service
+  labels:
+    {{- include "mbookeeping.journalService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.journalService.service.type }}
+  ports:
+    - port: {{ .Values.journalService.service.graphqlPort }}
+      targetPort: graphql
+      protocol: TCP
+      name: graphql
+    - port: {{ .Values.journalService.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+      name: grpc
+  selector:
+    {{- include "mbookeeping.journalService.selectorLabels" . | nindent 4 }}
+{{- end }}

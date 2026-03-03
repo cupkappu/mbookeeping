@@ -15,3 +15,6 @@ run:
 
 run-test-server:
 	CONFIG_PATH=configs/config.yaml go run ./cmd/server/main.go
+
+lint:
+	golangci-lint run ./...

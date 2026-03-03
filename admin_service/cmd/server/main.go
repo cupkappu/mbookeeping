@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
+	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -113,10 +114,23 @@ func main() {
 	}()
 
 	grpcAddr := fmt.Sprintf(":%d", cfg.GRPC.Port)
+
+	// Initialize JWT auth
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		logger.Fatal("JWT_SECRET environment variable is required")
+	}
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	if err != nil {
+		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
+	}
+	authInterceptor := security.NewAuthInterceptor(jwtManager, nil)
+
 	grpcServer := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(
 			loggingInterceptor(logger),
 			recoveryInterceptor(logger),
+			authInterceptor.Unary(),
 		),
 	)
 

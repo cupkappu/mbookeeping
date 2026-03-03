@@ -19,6 +19,7 @@ import (
 	"identity_service/internal/service"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -48,6 +49,11 @@ func main() {
 	cfg, err := configs.Load(cfgPath)
 	if err != nil {
 		logger.Fatal("Failed to load config", zap.Error(err))
+	}
+
+	// Validate JWT secret is not empty
+	if cfg.Auth.JWTSecret == "" {
+		logger.Fatal("JWT_SECRET is required (set via config or JWT_SECRET env var)")
 	}
 
 	// Initialize database
@@ -81,7 +87,25 @@ func main() {
 		logger.Fatal("Failed to listen for gRPC", zap.Error(err))
 	}
 
-	grpcServer := grpc.NewServer()
+	// Initialize JWT auth (for validation)
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		logger.Fatal("JWT_SECRET environment variable is required")
+	}
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	if err != nil {
+		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
+	}
+	// Login and Register are public (no auth required)
+	authInterceptor := security.NewAuthInterceptor(jwtManager, []string{
+		"/identity.IdentityService/Login",
+		"/identity.IdentityService/Register",
+	})
+
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(authInterceptor.Unary()),
+		grpc.StreamInterceptor(authInterceptor.Stream()),
+	)
 	identityHandler := grpchandler.NewIdentityServer(userRepo, tenantRepo, jwtService, cfg.Auth.BCryptCost, logger)
 
 	// Register gRPC service

@@ -14,6 +14,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/99designs/gqlgen/graphql/playground"
 	"github.com/go-chi/cors"
+	"github.com/mbookeeping/pkg/security"
 	grpchandler "github.com/mbookeeping/journal_service/internal/api/grpchandler"
 	"github.com/mbookeeping/journal_service/internal/config"
 	"github.com/mbookeeping/journal_service/internal/graphql"
@@ -90,7 +91,7 @@ func main() {
 
 	// Start gRPC server
 	if cfg.App.GRPCPort > 0 {
-		go startGRPCServer(cfg.App.GRPCPort, entryService)
+		go startGRPCServer(cfg.App.GRPCPort, entryService, cfg.Auth.JWTSecret)
 		log.Printf("gRPC server will start on port %d", cfg.App.GRPCPort)
 	}
 
@@ -98,16 +99,21 @@ func main() {
 	handlerWithAuth := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
-		// Extract tenant ID from JWT or API key
-		tenantID := extractTenantID(r, cfg.Auth.JWTSecret, cfg.Auth.APIKeyHeader)
-		if tenantID != "" {
-			// Set tenant ID for the repositories
-			accountRepo.SetTenantID(tenantID)
-			entryRepo.SetTenantID(tenantID)
-
-			// Also set in context for the resolver
-			ctx = graphql.GetTenantIDContext(ctx, tenantID)
+		// Extract tenant ID from JWT
+		tenantID := extractTenantID(r, cfg.Auth.JWTSecret)
+		if tenantID == "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"error": "unauthorized", "message": "valid JWT authentication required"}`))
+			return
 		}
+
+		// Set tenant ID for the repositories
+		accountRepo.SetTenantID(tenantID)
+		entryRepo.SetTenantID(tenantID)
+
+		// Also set in context for the resolver
+		ctx = graphql.GetTenantIDContext(ctx, tenantID)
 
 		// Create a new request with the updated context
 		newReq := r.WithContext(ctx)
@@ -121,10 +127,14 @@ func main() {
 	}
 
 	// GraphQL endpoint with authentication (with CORS)
+	allowedOrigins := cfg.App.AllowedOrigins
+	if len(allowedOrigins) == 0 {
+		allowedOrigins = []string{"http://localhost:3000"}
+	}
 	corsHandler := cors.New(cors.Options{
-		AllowedOrigins:   []string{"*"},
+		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
-		AllowedHeaders:   []string{"Content-Type", "Authorization", "X-API-Key"},
+		AllowedHeaders:   []string{"Content-Type", "Authorization"},
 		AllowCredentials: false,
 	})
 	http.Handle("/graphql", corsHandler.Handler(handlerWithAuth))
@@ -148,14 +158,24 @@ func main() {
 	// gRPC server will be stopped via GracefulStop when HTTP server closes
 }
 
-// startGRPCServer starts the gRPC server
-func startGRPCServer(port int, entryService *service.JournalEntryService) {
+// startGRPCServer starts the gRPC server with auth
+func startGRPCServer(port int, entryService *service.JournalEntryService, jwtSecret string) {
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		log.Fatalf("Failed to listen for gRPC: %v", err)
 	}
 
-	grpcServer := grpc.NewServer()
+	// Initialize JWT auth
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	if err != nil {
+		log.Fatalf("Failed to initialize JWT manager: %v", err)
+	}
+	authInterceptor := security.NewAuthInterceptor(jwtManager, nil)
+
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(authInterceptor.Unary()),
+		grpc.StreamInterceptor(authInterceptor.Stream()),
+	)
 	journalServer := grpchandler.NewJournalServer(entryService, zap.NewNop())
 
 	// Register journal proto service
@@ -168,35 +188,12 @@ func startGRPCServer(port int, entryService *service.JournalEntryService) {
 	}
 }
 
-// extractTenantID extracts tenant ID from JWT or API Key header
-func extractTenantID(r *http.Request, jwtSecret, apiKeyHeader string) string {
-	// Check Authorization header for JWT
+// extractTenantID extracts tenant ID from JWT Authorization header
+func extractTenantID(r *http.Request, jwtSecret string) string {
 	authHeader := r.Header.Get("Authorization")
-	authPreview := authHeader
-	if len(authHeader) > 50 {
-		authPreview = authHeader[:50]
-	}
-	log.Printf("Auth header: %s", authPreview)
 	if len(authHeader) > 7 && authHeader[:7] == "Bearer " {
 		token := authHeader[7:]
-		tokenPreview := token
-		if len(token) > 50 {
-			tokenPreview = token[:50]
-		}
-		log.Printf("Extracted token: %s...", tokenPreview)
 		tenantID, err := graphql.ParseJWT(token, jwtSecret)
-		log.Printf("JWT parse result: tenantID=%s, err=%v", tenantID, err)
-		if err == nil && tenantID != "" {
-			return tenantID
-		}
-	}
-
-	// Check API Key header
-	apiKey := r.Header.Get(apiKeyHeader)
-	log.Printf("API Key header: %s", apiKey)
-	if apiKey != "" {
-		tenantID, err := graphql.LookupTenantByAPIKey(apiKey)
-		log.Printf("API Key lookup: tenantID=%s, err=%v", tenantID, err)
 		if err == nil && tenantID != "" {
 			return tenantID
 		}

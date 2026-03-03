@@ -1,0 +1,82 @@
+{{- if .Values.reportService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-report-service
+  labels:
+    {{- include "mbookeeping.reportService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.reportService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.reportService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.reportService.selectorLabels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z transaction-service 8086; do
+                echo "Waiting for Transaction Service..."
+                sleep 2
+              done
+      containers:
+        - name: report-service
+          image: "{{ .Values.reportService.image.repository }}:{{ .Values.reportService.image.tag }}"
+          imagePullPolicy: {{ .Values.reportService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.reportService.config.http.port }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.reportService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-report-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-report-service
+  labels:
+    {{- include "mbookeeping.reportService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.reportService.service.type }}
+  ports:
+    - port: {{ .Values.reportService.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "mbookeeping.reportService.selectorLabels" . | nindent 4 }}
+{{- end }}

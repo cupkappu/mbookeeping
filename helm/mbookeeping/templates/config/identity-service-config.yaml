@@ -1,0 +1,29 @@
+{{- if .Values.identityService.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-identity-service-config
+  labels:
+    {{- include "mbookeeping.identityService.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    database:
+      host: "{{ .Values.identityService.config.database.host }}"
+      port: {{ .Values.identityService.config.database.port }}
+      user: "{{ .Values.identityService.config.database.user }}"
+      password: "{{ .Values.identityService.config.database.password }}"
+      name: "{{ .Values.identityService.config.database.name }}"
+      table_prefix: "{{ .Values.identityService.config.database.table_prefix }}"
+      sslmode: "{{ .Values.identityService.config.database.sslmode }}"
+      max_open_conns: {{ .Values.identityService.config.database.max_open_conns }}
+      max_idle_conns: {{ .Values.identityService.config.database.max_idle_conns }}
+      conn_max_lifetime: {{ .Values.identityService.config.database.conn_max_lifetime }}
+    http:
+      port: {{ .Values.identityService.config.http.port }}
+    grpc:
+      port: {{ .Values.identityService.config.grpc.port }}
+    auth:
+      jwt_secret: ""
+      jwt_expiry: {{ .Values.identityService.config.auth.jwt_expiry }}
+      bcrypt_cost: {{ .Values.identityService.config.auth.bcrypt_cost }}
+{{- end }}

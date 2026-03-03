@@ -106,25 +106,8 @@ func TestParseJWT(t *testing.T) {
 	})
 }
 
-func TestLookupTenantByAPIKey(t *testing.T) {
-	t.Run("returns API key as tenant ID", func(t *testing.T) {
-		tenantID, err := LookupTenantByAPIKey("api-key-123")
-
-		require.NoError(t, err)
-		assert.Equal(t, "api-key-123", tenantID)
-	})
-
-	t.Run("returns empty for empty API key", func(t *testing.T) {
-		tenantID, err := LookupTenantByAPIKey("")
-
-		require.NoError(t, err)
-		assert.Equal(t, "", tenantID)
-	})
-}
-
 func TestAuthMiddleware(t *testing.T) {
 	t.Run("sets tenant ID from JWT", func(t *testing.T) {
-		// Create a valid JWT
 		claims := &Claims{
 			TenantID: "jwt-tenant",
 			RegisteredClaims: jwt.RegisteredClaims{
@@ -134,7 +117,7 @@ func TestAuthMiddleware(t *testing.T) {
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 		tokenString, _ := token.SignedString([]byte("test-secret"))
 
-		middleware := AuthMiddleware("test-secret", "X-API-Key")
+		middleware := AuthMiddleware("test-secret")
 		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tenantID := GetTenantID(r.Context())
 			w.Write([]byte(tenantID))
@@ -149,53 +132,24 @@ func TestAuthMiddleware(t *testing.T) {
 		assert.Equal(t, "jwt-tenant", rr.Body.String())
 	})
 
-	t.Run("sets tenant ID from API key", func(t *testing.T) {
-		middleware := AuthMiddleware("test-secret", "X-API-Key")
+	t.Run("rejects request without auth", func(t *testing.T) {
+		middleware := AuthMiddleware("test-secret")
 		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID := GetTenantID(r.Context())
-			w.Write([]byte(tenantID))
+			w.Write([]byte("should not reach"))
 		}))
 
 		req := httptest.NewRequest("GET", "/", nil)
-		req.Header.Set("X-API-Key", "api-key-tenant")
 		rr := httptest.NewRecorder()
 
 		handler.ServeHTTP(rr, req)
 
-		assert.Equal(t, "api-key-tenant", rr.Body.String())
+		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	})
 
-	t.Run("prefers JWT over API key", func(t *testing.T) {
-		claims := &Claims{
-			TenantID: "jwt-tenant",
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
-			},
-		}
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-		tokenString, _ := token.SignedString([]byte("test-secret"))
-
-		middleware := AuthMiddleware("test-secret", "X-API-Key")
+	t.Run("rejects request with invalid JWT", func(t *testing.T) {
+		middleware := AuthMiddleware("test-secret")
 		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID := GetTenantID(r.Context())
-			w.Write([]byte(tenantID))
-		}))
-
-		req := httptest.NewRequest("GET", "/", nil)
-		req.Header.Set("Authorization", "Bearer "+tokenString)
-		req.Header.Set("X-API-Key", "api-key-tenant")
-		rr := httptest.NewRecorder()
-
-		handler.ServeHTTP(rr, req)
-
-		assert.Equal(t, "jwt-tenant", rr.Body.String())
-	})
-
-	t.Run("continues without tenant ID for invalid JWT", func(t *testing.T) {
-		middleware := AuthMiddleware("test-secret", "X-API-Key")
-		handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID := GetTenantID(r.Context())
-			w.Write([]byte(tenantID))
+			w.Write([]byte("should not reach"))
 		}))
 
 		req := httptest.NewRequest("GET", "/", nil)
@@ -204,7 +158,7 @@ func TestAuthMiddleware(t *testing.T) {
 
 		handler.ServeHTTP(rr, req)
 
-		assert.Equal(t, "", rr.Body.String())
+		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	})
 }
 

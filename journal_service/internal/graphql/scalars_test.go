@@ -134,26 +134,26 @@ func TestScalarDecimal_JSON(t *testing.T) {
 
 func TestMustParseInt(t *testing.T) {
 	t.Run("parses valid integer", func(t *testing.T) {
-		result := mustParseInt("12345")
+		result, err := mustParseInt("12345")
+		assert.NoError(t, err)
 		assert.Equal(t, int64(12345), result)
 	})
 
-	t.Run("panics for invalid integer", func(t *testing.T) {
-		assert.Panics(t, func() {
-			mustParseInt("not-a-number")
-		})
+	t.Run("returns error for invalid integer", func(t *testing.T) {
+		_, err := mustParseInt("not-a-number")
+		assert.Error(t, err)
 	})
 }
 
 func TestMustParseFloat(t *testing.T) {
 	t.Run("parses valid float", func(t *testing.T) {
-		result := mustParseFloat("123.45")
+		result, err := mustParseFloat("123.45")
+		assert.NoError(t, err)
 		assert.Equal(t, 123.45, result)
 	})
 
-	t.Run("panics for invalid float", func(t *testing.T) {
-		assert.Panics(t, func() {
-			mustParseFloat("not-a-float")
-		})
+	t.Run("returns error for invalid float", func(t *testing.T) {
+		_, err := mustParseFloat("not-a-float")
+		assert.Error(t, err)
 	})
 }

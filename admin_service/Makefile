@@ -62,3 +62,6 @@ help:
 	@echo "  test-all    - Run all tests with coverage"
 	@echo "  clean       - Clean build artifacts"
 	@echo "  help        - Show this help message"
+
+lint:
+	golangci-lint run ./...

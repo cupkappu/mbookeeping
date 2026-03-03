@@ -1,0 +1,26 @@
+{{- if .Values.adminService.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-admin-service-config
+  labels:
+    {{- include "mbookeeping.adminService.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    database:
+      host: "{{ .Values.adminService.config.database.host }}"
+      port: {{ .Values.adminService.config.database.port }}
+      user: "{{ .Values.adminService.config.database.user }}"
+      password: "{{ .Values.adminService.config.database.password }}"
+      name: "{{ .Values.adminService.config.database.name }}"
+      sslmode: "{{ .Values.adminService.config.database.sslmode }}"
+      max_open_conns: {{ .Values.adminService.config.database.max_open_conns }}
+      max_idle_conns: {{ .Values.adminService.config.database.max_idle_conns }}
+      conn_max_lifetime: {{ .Values.adminService.config.database.conn_max_lifetime }}
+    http:
+      port: {{ .Values.adminService.config.http.port }}
+    grpc:
+      port: {{ .Values.adminService.config.grpc.port }}
+    services:
+      identity_url: "{{ .Values.adminService.config.services.identity_url }}"
+{{- end }}

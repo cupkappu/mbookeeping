@@ -19,6 +19,7 @@ import (
 	"github.com/mbookeeping/social_service/internal/service"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -89,7 +90,21 @@ func main() {
 		logger.Fatal("Failed to listen for gRPC", zap.Error(err))
 	}
 
-	grpcServer := grpc.NewServer()
+	// Initialize JWT auth
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		logger.Fatal("JWT_SECRET environment variable is required")
+	}
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	if err != nil {
+		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
+	}
+	authInterceptor := security.NewAuthInterceptor(jwtManager, nil)
+
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(authInterceptor.Unary()),
+		grpc.StreamInterceptor(authInterceptor.Stream()),
+	)
 	social.RegisterSocialServiceServer(grpcServer, grpcHandler)
 	reflection.Register(grpcServer)
 

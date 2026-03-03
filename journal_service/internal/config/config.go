@@ -16,10 +16,11 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Host     string `yaml:"host"`
-	Port     int    `yaml:"port"`
-	GRPCPort int    `yaml:"grpc_port"`
-	Env      string `yaml:"env"`
+	Host           string   `yaml:"host"`
+	Port           int      `yaml:"port"`
+	GRPCPort       int      `yaml:"grpc_port"`
+	Env            string   `yaml:"env"`
+	AllowedOrigins []string `yaml:"allowed_origins"`
 }
 
 type ClickHouseConfig struct {
@@ -34,8 +35,7 @@ type ClickHouseConfig struct {
 }
 
 type AuthConfig struct {
-	JWTSecret    string `yaml:"jwt_secret"`
-	APIKeyHeader string `yaml:"api_key_header"`
+	JWTSecret string `yaml:"jwt_secret"`
 }
 
 type RateServiceConfig struct {
@@ -96,10 +96,6 @@ func (c *Config) applyEnvOverrides() {
 	if v := os.Getenv("JWT_SECRET"); v != "" {
 		c.Auth.JWTSecret = v
 	}
-	if v := os.Getenv("API_KEY_HEADER"); v != "" {
-		c.Auth.APIKeyHeader = v
-	}
-
 	// Rate service config
 	if v := os.Getenv("RATE_SERVICE_GRPC_ENDPOINT"); v != "" {
 		c.RateService.GRPCEndpoint = v

@@ -1,0 +1,29 @@
+apiVersion: v2
+name: mbookeeping
+description: A Helm chart for mbookeeping accounting/bookkeeping microservices platform
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - accounting
+  - bookkeeping
+  - microservices
+  - go
+  - graphql
+  - grpc
+home: https://github.com/mbookeeping/mbookeeping
+sources:
+  - https://github.com/mbookeeping/mbookeeping
+dependencies:
+  - name: postgresql
+    version: 12.12.10
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  - name: redis
+    version: 18.6.1
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+  - name: clickhouse
+    version: 4.1.0
+    repository: https://charts.bitnami.com/bitnami
+    condition: clickhouse.enabled

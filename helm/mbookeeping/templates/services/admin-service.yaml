@@ -1,0 +1,99 @@
+{{- if .Values.adminService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-admin-service
+  labels:
+    {{- include "mbookeeping.adminService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.adminService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.adminService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.adminService.selectorLabels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z postgresql 5432; do
+                echo "Waiting for PostgreSQL..."
+                sleep 2
+              done
+      containers:
+        - name: admin-service
+          image: "{{ .Values.adminService.image.repository }}:{{ .Values.adminService.image.tag }}"
+          imagePullPolicy: {{ .Values.adminService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.adminService.config.http.port }}
+              protocol: TCP
+            - name: grpc
+              containerPort: {{ .Values.adminService.config.grpc.port }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: DB_HOST
+              value: {{ .Values.adminService.config.database.host }}
+            - name: DB_PORT
+              value: "{{ .Values.adminService.config.database.port }}"
+            - name: DB_USER
+              value: {{ .Values.adminService.config.database.user }}
+            - name: DB_PASSWORD
+              value: {{ .Values.adminService.config.database.password }}
+            - name: DB_NAME
+              value: {{ .Values.adminService.config.database.name }}
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.adminService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-admin-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-admin-service
+  labels:
+    {{- include "mbookeeping.adminService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.adminService.service.type }}
+  ports:
+    - port: {{ .Values.adminService.service.restPort }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    - port: {{ .Values.adminService.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+      name: grpc
+  selector:
+    {{- include "mbookeeping.adminService.selectorLabels" . | nindent 4 }}
+{{- end }}

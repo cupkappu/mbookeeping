@@ -93,3 +93,6 @@ help:
 	@echo "  test-e2e-running - Run tests against already running server"
 	@echo "  clean       - Clean build artifacts"
 	@echo "  help        - Show this help message"
+
+lint:
+	golangci-lint run ./...

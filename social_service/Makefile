@@ -25,3 +25,6 @@ docker-down:
 
 clean:
 	rm -rf bin/
+
+lint:
+	golangci-lint run ./...

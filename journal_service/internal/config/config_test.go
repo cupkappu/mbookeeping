@@ -60,7 +60,6 @@ rateService:
 		assert.Equal(t, 5*time.Second, cfg.ClickHouse.DialTimeout)
 		assert.Equal(t, 10, cfg.ClickHouse.MaxOpenConns)
 		assert.Equal(t, "secret123", cfg.Auth.JWTSecret)
-		assert.Equal(t, "X-API-Key", cfg.Auth.APIKeyHeader)
 		assert.Equal(t, "localhost:50051", cfg.RateService.GRPCEndpoint)
 		assert.Equal(t, 3, cfg.RateService.RetryCount)
 
@@ -124,11 +123,9 @@ func TestConfig_Structures(t *testing.T) {
 
 	t.Run("AuthConfig has correct fields", func(t *testing.T) {
 		cfg := AuthConfig{
-			JWTSecret:    "my-secret",
-			APIKeyHeader: "X-Api-Key",
+			JWTSecret: "my-secret",
 		}
 		assert.Equal(t, "my-secret", cfg.JWTSecret)
-		assert.Equal(t, "X-Api-Key", cfg.APIKeyHeader)
 	})
 
 	t.Run("RateServiceConfig has correct fields", func(t *testing.T) {

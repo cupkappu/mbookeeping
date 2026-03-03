@@ -2,8 +2,8 @@
 
 app:
   host: "0.0.0.0"
-  grpc_port: 50051
-  http_port: 8080
+  grpc_port: 50054
+  http_port: 8083
 
 database:
   host: "postgres"

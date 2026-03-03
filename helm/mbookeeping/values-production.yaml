@@ -1,0 +1,237 @@
+# Production values for mbookeeping
+# Override values for production deployment
+
+global:
+  # REQUIRED: Set a secure JWT secret
+  jwtSecret: ""
+  environment: "production"
+
+# PostgreSQL - Production configuration
+postgresql:
+  auth:
+    username: "mbookeeping"
+    password: ""  # Set via --set or external secret
+    database: "mbookeeping"
+  primary:
+    persistence:
+      enabled: true
+      size: 50Gi
+      storageClass: "fast-ssd"
+    resources:
+      limits:
+        cpu: 2000m
+        memory: 4Gi
+      requests:
+        cpu: 500m
+        memory: 1Gi
+  replication:
+    enabled: true
+    readReplicas: 2
+
+# Redis - Production configuration
+redis:
+  architecture: "replication"
+  auth:
+    enabled: true
+    password: ""  # Set via --set or external secret
+  master:
+    persistence:
+      enabled: true
+      size: 20Gi
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+      requests:
+        cpu: 200m
+        memory: 512Mi
+  replica:
+    replicaCount: 2
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 2Gi
+      requests:
+        cpu: 200m
+        memory: 512Mi
+
+# ClickHouse - Production configuration
+clickhouse:
+  auth:
+    username: "mbookeeping"
+    password: ""  # Set via --set or external secret
+  persistence:
+    enabled: true
+    size: 100Gi
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 8Gi
+    requests:
+      cpu: 1000m
+      memory: 4Gi
+  zookeeper:
+    enabled: true
+    replicaCount: 3
+
+# Ingress - Enable for production
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    kubernetes.io/tls-acme: "true"
+  hosts:
+    - host: mbookeeping.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: mbookeeping-tls
+      hosts:
+        - mbookeeping.example.com
+
+# Frontend
+frontend:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/frontend
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  env:
+    NEXT_PUBLIC_API_URL: "https://mbookeeping.example.com/api"
+
+# Microservices - Production configuration
+rateService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/rate-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  config:
+    redis:
+      addr: "redis-master:6379"
+
+journalService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/journal-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  config:
+    app:
+      allowed_origins:
+        - "https://mbookeeping.example.com"
+    clickhouse:
+      host: "clickhouse"
+
+identityService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/identity-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+  config:
+    auth:
+      bcrypt_cost: 12
+
+transactionService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/transaction-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+socialService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/social-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+categoryService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/category-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+reportService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/report-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+adminService:
+  replicaCount: 2
+  image:
+    repository: mbookeeping/admin-service
+    tag: "v1.0.0"
+    pullPolicy: Always
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 256Mi

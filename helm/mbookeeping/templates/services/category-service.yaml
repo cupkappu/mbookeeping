@@ -1,0 +1,92 @@
+{{- if .Values.categoryService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-category-service
+  labels:
+    {{- include "mbookeeping.categoryService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.categoryService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.categoryService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.categoryService.selectorLabels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z postgresql 5432; do
+                echo "Waiting for PostgreSQL..."
+                sleep 2
+              done
+      containers:
+        - name: category-service
+          image: "{{ .Values.categoryService.image.repository }}:{{ .Values.categoryService.image.tag }}"
+          imagePullPolicy: {{ .Values.categoryService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.categoryService.config.port | default 8084 }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: DB_HOST
+              value: {{ .Values.categoryService.config.database.host }}
+            - name: DB_PORT
+              value: "{{ .Values.categoryService.config.database.port }}"
+            - name: DB_USER
+              value: {{ .Values.categoryService.config.database.username }}
+            - name: DB_PASSWORD
+              value: {{ .Values.categoryService.config.database.password }}
+            - name: DB_NAME
+              value: {{ .Values.categoryService.config.database.name }}
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.categoryService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-category-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-category-service
+  labels:
+    {{- include "mbookeeping.categoryService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.categoryService.service.type }}
+  ports:
+    - port: {{ .Values.categoryService.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "mbookeeping.categoryService.selectorLabels" . | nindent 4 }}
+{{- end }}

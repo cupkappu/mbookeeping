@@ -20,38 +20,39 @@ type Claims struct {
 
 func GetTenantID(ctx context.Context) string {
 	if id := ctx.Value(TenantIDKey); id != nil {
-		return id.(string)
+		if s, ok := id.(string); ok {
+			return s
+		}
 	}
 	return ""
 }
 
-// AuthMiddleware extracts tenant info from JWT or API Key
-func AuthMiddleware(jwtSecret, apiKeyHeader string) func(http.Handler) http.Handler {
+// AuthMiddleware extracts tenant info from JWT
+func AuthMiddleware(jwtSecret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
 			var tenantID string
-			var authErr error
 
-			// Try JWT from Authorization header first
+			// Extract JWT from Authorization header
 			authHeader := r.Header.Get("Authorization")
 			if strings.HasPrefix(authHeader, "Bearer ") {
 				token := strings.TrimPrefix(authHeader, "Bearer ")
-				tenantID, authErr = parseJWT(token, jwtSecret)
-			}
-
-			// If no JWT, try API Key
-			if tenantID == "" && authErr == nil {
-				apiKey := r.Header.Get(apiKeyHeader)
-				if apiKey != "" {
-					tenantID, authErr = LookupTenantByAPIKey(apiKey)
+				var err error
+				tenantID, err = parseJWT(token, jwtSecret)
+				if err != nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnauthorized)
+					w.Write([]byte(`{"error": "unauthorized", "message": "invalid JWT token"}`))
+					return
 				}
 			}
 
 			// Reject request if no valid authentication
 			if tenantID == "" {
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
-				w.Write([]byte(`{"error": "unauthorized", "message": "valid authentication required"}`))
+				w.Write([]byte(`{"error": "unauthorized", "message": "valid JWT authentication required"}`))
 				return
 			}
 
@@ -93,13 +94,3 @@ func GetTenantIDContext(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, TenantIDKey, tenantID)
 }
 
-// LookupTenantByAPIKey looks up a tenant by API key
-func LookupTenantByAPIKey(apiKey string) (string, error) {
-	// For testing purposes, treat the API key as the tenant ID
-	// In production, this would query a database or cache
-	if apiKey == "" {
-		return "", nil
-	}
-	// Return the API key itself as tenant ID for simple testing
-	return apiKey, nil
-}

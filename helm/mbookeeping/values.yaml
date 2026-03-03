@@ -1,0 +1,407 @@
+# Default values for mbookeeping
+# This is a YAML-formatted file.
+
+# Global configuration
+global:
+  # JWT secret for service authentication (REQUIRED - change in production)
+  jwtSecret: "change-me-in-production-minimum-32-characters-long"
+
+  # Docker image registry
+  imageRegistry: ""
+  imagePullSecrets: []
+
+  # Common environment
+  environment: "development"
+
+# PostgreSQL configuration (Bitnami chart)
+postgresql:
+  enabled: true
+  auth:
+    username: "postgres"
+    password: "postgres"
+    database: "mbookeeping"
+  primary:
+    persistence:
+      enabled: true
+      size: 10Gi
+  service:
+    ports:
+      postgresql: 5432
+
+# Redis configuration (Bitnami chart)
+redis:
+  enabled: true
+  architecture: "standalone"
+  auth:
+    enabled: false
+  master:
+    persistence:
+      enabled: true
+      size: 5Gi
+  service:
+    ports:
+      redis: 6379
+
+# ClickHouse configuration (Bitnami chart)
+clickhouse:
+  enabled: true
+  auth:
+    username: "default"
+    password: "test"
+  persistence:
+    enabled: true
+    size: 20Gi
+  service:
+    ports:
+      http: 8123
+      tcp: 9000
+
+# Ingress configuration
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+    - host: mbookeeping.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: mbookeeping-tls
+      hosts:
+        - mbookeeping.local
+
+# Frontend configuration
+frontend:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/frontend
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 3000
+  env:
+    NEXT_PUBLIC_API_URL: "http://identity-service:8082"
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# Rate Service configuration
+rateService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/rate-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    restPort: 8080
+    grpcPort: 50051
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    redis:
+      addr: "redis-master:6379"
+    http:
+      port: 8080
+    grpc:
+      port: 50051
+    providers:
+      - name: "static"
+        type: "static"
+        currencies:
+          - BTC
+          - ETH
+          - SOL
+          - USDT
+          - USD
+        config:
+          pairs:
+            - ["BTC", "USDT"]
+            - ["BTC", "USD"]
+            - ["ETH", "USDT"]
+            - ["SOL", "USDT"]
+            - ["BTC", "ETH"]
+          rates:
+            BTC_USDT: 45000.0
+            BTC_USD: 45000.0
+            ETH_USDT: 2500.0
+            SOL_USDT: 100.0
+            BTC_ETH: 18.0
+
+# Journal Service configuration
+journalService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/journal-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    graphqlPort: 8081
+    grpcPort: 50052
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    app:
+      host: "0.0.0.0"
+      port: 8081
+      grpc_port: 50052
+      env: "development"
+      allowed_origins:
+        - "http://localhost:3000"
+    clickhouse:
+      host: "clickhouse"
+      port: 9000
+      database: "journal_service"
+      username: "default"
+      password: "test"
+      dial_timeout: "10s"
+      max_open_conns: 25
+      max_idle_conns: 5
+    auth:
+      jwt_secret: ""  # Uses global.jwtSecret
+    rateService:
+      grpc_endpoint: "rate-service:50051"
+      http_endpoint: "http://rate-service:8080"
+      timeout: "5s"
+      retry_count: 3
+
+# Identity Service configuration
+identityService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/identity-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    restPort: 8082
+    grpcPort: 50053
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    database:
+      host: "postgresql"
+      port: 5432
+      user: "postgres"
+      password: "postgres"
+      name: "mbookeeping"
+      table_prefix: "identity_"
+      sslmode: "disable"
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime: "5m"
+    http:
+      port: 8082
+    grpc:
+      port: 50053
+    auth:
+      jwt_secret: ""  # Uses global.jwtSecret
+      jwt_expiry: "24h"
+      bcrypt_cost: 10
+
+# Transaction Service configuration
+transactionService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/transaction-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    restPort: 8086
+    grpcPort: 50056
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    app:
+      http_port: 8086
+      grpc_port: 50056
+    database:
+      host: "postgresql"
+      port: 5432
+      username: "postgres"
+      password: "postgres"
+      name: "mbookeeping"
+      table_prefix: "transaction_"
+      sslmode: "disable"
+    journal:
+      grpc_addr: "journal-service:50052"
+    rate:
+      grpc_addr: "rate-service:50051"
+    identity:
+      grpc_addr: "identity-service:50053"
+
+# Social Service configuration
+socialService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/social-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    restPort: 8083
+    grpcPort: 50054
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    app:
+      host: "0.0.0.0"
+      grpc_port: 50054
+      http_port: 8083
+    database:
+      host: "postgresql"
+      port: 5432
+      user: "postgres"
+      password: "postgres"
+      name: "mbookeeping"
+      table_prefix: "social_"
+      sslmode: "disable"
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime: "5m"
+
+# Category Service configuration
+categoryService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/category-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8084
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    database:
+      host: "postgresql"
+      port: 5432
+      username: "postgres"
+      password: "postgres"
+      name: "mbookeeping"
+      table_prefix: "category_"
+      sslmode: "disable"
+
+# Report Service configuration
+reportService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/report-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8085
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    http:
+      port: 8085
+
+# Admin Service configuration
+adminService:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: mbookeeping/admin-service
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    restPort: 8087
+    grpcPort: 50057
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  config:
+    database:
+      host: "postgresql"
+      port: 5432
+      user: "postgres"
+      password: "postgres"
+      name: "mbookeeping"
+      sslmode: "disable"
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime: "5m"
+    http:
+      port: 8087
+    grpc:
+      port: 50057
+    services:
+      identity_url: "http://identity-service:8082"
+
+# Service mesh / Istio configuration
+serviceMesh:
+  enabled: false
+  mtls:
+    enabled: false
+
+# Migrations
+migrations:
+  enabled: true
+
+# Monitoring
+monitoring:
+  enabled: false
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s

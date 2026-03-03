@@ -2,6 +2,8 @@ package security
 
 import (
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -95,18 +97,41 @@ func getBoolEnv(key string, defaultValue bool) bool {
 }
 
 func getIntEnv(key string, defaultValue int) int {
-	// Simplified - in production use strconv.Atoi with error handling
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	if i, err := strconv.Atoi(value); err == nil {
+		return i
+	}
 	return defaultValue
 }
 
 func getDurationEnv(key string, defaultValue time.Duration) time.Duration {
-	// Simplified - in production use time.ParseDuration with error handling
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	if d, err := time.ParseDuration(value); err == nil {
+		return d
+	}
 	return defaultValue
 }
 
 func getStringSliceEnv(key string, defaultValue []string) []string {
-	// Simplified - in production parse comma-separated values
-	return defaultValue
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	// Parse comma-separated values, trimming whitespace
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
 }
 
 func isDefaultSecret(secret string) bool {

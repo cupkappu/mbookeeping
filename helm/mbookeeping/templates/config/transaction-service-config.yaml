@@ -1,0 +1,27 @@
+{{- if .Values.transactionService.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-transaction-service-config
+  labels:
+    {{- include "mbookeeping.transactionService.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    app:
+      http_port: {{ .Values.transactionService.config.app.http_port }}
+      grpc_port: {{ .Values.transactionService.config.app.grpc_port }}
+    database:
+      host: "{{ .Values.transactionService.config.database.host }}"
+      port: {{ .Values.transactionService.config.database.port }}
+      username: "{{ .Values.transactionService.config.database.username }}"
+      password: "{{ .Values.transactionService.config.database.password }}"
+      name: "{{ .Values.transactionService.config.database.name }}"
+      table_prefix: "{{ .Values.transactionService.config.database.table_prefix }}"
+      sslmode: "{{ .Values.transactionService.config.database.sslmode }}"
+    journal:
+      grpc_addr: "{{ .Values.transactionService.config.journal.grpc_addr }}"
+    rate:
+      grpc_addr: "{{ .Values.transactionService.config.rate.grpc_addr }}"
+    identity:
+      grpc_addr: "{{ .Values.transactionService.config.identity.grpc_addr }}"
+{{- end }}

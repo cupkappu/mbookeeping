@@ -1,0 +1,20 @@
+{{- if .Values.categoryService.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-category-service-config
+  labels:
+    {{- include "mbookeeping.categoryService.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    database:
+      host: "{{ .Values.categoryService.config.database.host }}"
+      port: {{ .Values.categoryService.config.database.port }}
+      username: "{{ .Values.categoryService.config.database.username }}"
+      password: "{{ .Values.categoryService.config.database.password }}"
+      name: "{{ .Values.categoryService.config.database.name }}"
+      table_prefix: "{{ .Values.categoryService.config.database.table_prefix }}"
+      sslmode: "{{ .Values.categoryService.config.database.sslmode }}"
+    http:
+      port: 8084
+{{- end }}

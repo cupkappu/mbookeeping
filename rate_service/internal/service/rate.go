@@ -94,7 +94,9 @@ func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provide
 		if ttl == 0 {
 			ttl = 5 * time.Minute
 		}
-		_ = s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl)
+		if err := s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl); err != nil {
+			s.logger.Warn("Failed to cache rate", zap.Error(err))
+		}
 		return rate, nil
 	}
 
@@ -121,7 +123,9 @@ func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provide
 
 				// Cache the fallback rate
 				ttl := 2 * time.Minute
-				_ = s.rateCache.SetRate(ctx, base, quote, fallbackRate.Value, fallbackRate.Source, ttl)
+				if err := s.rateCache.SetRate(ctx, base, quote, fallbackRate.Value, fallbackRate.Source, ttl); err != nil {
+			s.logger.Warn("Failed to cache fallback rate", zap.Error(err))
+		}
 				return fallbackRate, nil
 			}
 		}

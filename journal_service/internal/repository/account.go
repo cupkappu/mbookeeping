@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/mbookeeping/journal_service/internal/models"
@@ -55,7 +54,7 @@ func (r *AccountRepository) Create(ctx context.Context, acc *models.Account) err
 func (r *AccountRepository) GetByID(ctx context.Context, id string) (*models.Account, error) {
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, code, name, type, currency, balance, status, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		WHERE id = ? AND tenant_id = ?
 	`, r.tableName())
 
@@ -80,29 +79,27 @@ func (r *AccountRepository) GetByID(ctx context.Context, id string) (*models.Acc
 }
 
 func (r *AccountRepository) List(ctx context.Context, filter AccountFilter) ([]*models.Account, error) {
-	var conditions []string
 	var args []interface{}
+	args = append(args, r.repo.TenantID())
 
-	conditions = append(conditions, fmt.Sprintf("tenant_id = '%s'", r.repo.TenantID()))
+	whereClause := "WHERE tenant_id = ?"
 
 	if filter.Type != "" {
-		conditions = append(conditions, fmt.Sprintf("type = '%s'", filter.Type))
+		whereClause += " AND type = ?"
+		args = append(args, filter.Type)
 	}
 	if filter.Currency != "" {
-		conditions = append(conditions, fmt.Sprintf("currency = '%s'", filter.Currency))
+		whereClause += " AND currency = ?"
+		args = append(args, filter.Currency)
 	}
 	if filter.Status != "" {
-		conditions = append(conditions, fmt.Sprintf("status = '%s'", filter.Status))
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+		whereClause += " AND status = ?"
+		args = append(args, filter.Status)
 	}
 
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, code, name, type, currency, balance, status, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		%s
 		ORDER BY code
 	`, r.tableName(), whereClause)

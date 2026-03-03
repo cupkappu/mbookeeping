@@ -100,7 +100,7 @@ func (m *JWTManager) ValidateToken(ctx context.Context, tokenString string) (*Cl
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return m.secret, nil
-	}, jwt.WithValidAudience(m.audience))
+	}, jwt.WithAudience(m.audience))
 
 	if err != nil {
 		return nil, fmt.Errorf("invalid token: %w", err)

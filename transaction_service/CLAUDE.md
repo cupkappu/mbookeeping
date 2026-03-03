@@ -4,59 +4,49 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **monorepo with two Go microservices** for an accounting/bookkeeping application:
+This is the **transaction_service** — a Go microservice for managing financial transactions in the mbookeeping accounting platform.
 
-1. **rate_service** - Cryptocurrency exchange rate service (REST + gRPC)
-2. **journal_service** - Double-entry accounting journal service (GraphQL)
-
-The services communicate via gRPC: journal_service calls rate_service for currency conversion.
-
-## Common Commands
+## Commands
 
 ```bash
-# Start dependencies (Redis for rate_service, ClickHouse for journal_service)
-docker-compose -f rate_service/docker-compose.dev.yaml up -d
-docker-compose -f journal_service/docker-compose.dev.yaml up -d
+# Build the server
+go build ./cmd/server
 
-# Build and run rate_service
-cd rate_service && make run
+# Run the server
+go run ./cmd/server
+# Or with custom config:
+CONFIG_PATH=/path/to/config.yaml ./server
 
-# Build and run journal_service
-cd journal_service && make run
+# Run tests
+go test ./...
 
-# Run tests for a service
-cd <service> && make test
-
-# Run E2E tests for a service
-cd <service> && make test-e2e
+# Run linter
+golangci-lint run ./...
 ```
 
 ## Architecture
 
-```
-┌─────────────────────┐         gRPC          ┌─────────────────────┐
-│   rate_service      │ ◄──────────────────►  │   journal_service   │
-│   (REST :8080)      │    localhost:50051   │   (GraphQL :8080)   │
-│   (gRPC :50051)     │                       │                     │
-│                     │                       │                     │
-│  - Redis cache      │                       │  - ClickHouse       │
-│  - Rate providers   │                       │  - JWT auth         │
-│  - Graph path find  │                       │  - Double-entry val │
-└─────────────────────┘                       └─────────────────────┘
-```
+The service provides gRPC APIs for transaction management:
 
-### Rate Service
-- **Technology**: Go, chi/v5 (REST), gRPC, Redis, Zap logging
-- **Key patterns**: Provider interface, Dijkstra graph path-finding, layered caching
-- **Entry**: `rate_service/cmd/server/main.go`
+- CreateTransaction
+- GetTransaction
+- ListTransactions
+- CompleteTransaction
+- CancelTransaction
+- GetUserBalance
+- CreateExpense
+- CreateIncome
+- CreateTransfer
+- CreateAASplit
+- CreateRepayment
 
-### Journal Service
-- **Technology**: Go, gqlgen (GraphQL), ClickHouse, JWT auth, shopspring/decimal
-- **Key patterns**: Multi-tenancy (`tenants_{tenant_id}`), double-entry validation, repository pattern
-- **Entry**: `journal_service/cmd/server/main.go`
+## Dependencies
 
-## Service-Specific Guidance
+- PostgreSQL for data storage
+- journal_service (gRPC :50052) for journal entries
+- rate_service (gRPC :50051) for currency conversion
+- identity_service (gRPC :50053) for user validation
 
-Each service has its own CLAUDE.md with detailed commands and patterns:
-- `rate_service/CLAUDE.md`
-- `journal_service/CLAUDE.md`
+## Configuration
+
+See `configs/config.yaml` for database and service connection settings.

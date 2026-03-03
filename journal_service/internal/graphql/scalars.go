@@ -58,18 +58,10 @@ func (d *ScalarDecimal) UnmarshalJSON(data []byte) error {
 }
 
 // Helper functions for strconv operations
-func mustParseInt(s string) int64 {
-	i, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		panic(err)
-	}
-	return i
+func mustParseInt(s string) (int64, error) {
+	return strconv.ParseInt(s, 10, 64)
 }
 
-func mustParseFloat(s string) float64 {
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		panic(err)
-	}
-	return f
+func mustParseFloat(s string) (float64, error) {
+	return strconv.ParseFloat(s, 64)
 }

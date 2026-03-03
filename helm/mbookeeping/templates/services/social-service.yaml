@@ -1,0 +1,99 @@
+{{- if .Values.socialService.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-social-service
+  labels:
+    {{- include "mbookeeping.socialService.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.socialService.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "mbookeeping.socialService.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mbookeeping.socialService.selectorLabels" . | nindent 8 }}
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z postgresql 5432; do
+                echo "Waiting for PostgreSQL..."
+                sleep 2
+              done
+      containers:
+        - name: social-service
+          image: "{{ .Values.socialService.image.repository }}:{{ .Values.socialService.image.tag }}"
+          imagePullPolicy: {{ .Values.socialService.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.socialService.config.app.http_port }}
+              protocol: TCP
+            - name: grpc
+              containerPort: {{ .Values.socialService.config.app.grpc_port }}
+              protocol: TCP
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  key: secret
+            - name: DB_HOST
+              value: {{ .Values.socialService.config.database.host }}
+            - name: DB_PORT
+              value: "{{ .Values.socialService.config.database.port }}"
+            - name: DB_USER
+              value: {{ .Values.socialService.config.database.user }}
+            - name: DB_PASSWORD
+              value: {{ .Values.socialService.config.database.password }}
+            - name: DB_NAME
+              value: {{ .Values.socialService.config.database.name }}
+            - name: CONFIG_PATH
+              value: "/app/configs/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /app/configs
+          resources:
+            {{- toYaml .Values.socialService.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "mbookeeping.fullname" . }}-social-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "mbookeeping.fullname" . }}-social-service
+  labels:
+    {{- include "mbookeeping.socialService.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.socialService.service.type }}
+  ports:
+    - port: {{ .Values.socialService.service.restPort }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    - port: {{ .Values.socialService.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+      name: grpc
+  selector:
+    {{- include "mbookeeping.socialService.selectorLabels" . | nindent 4 }}
+{{- end }}

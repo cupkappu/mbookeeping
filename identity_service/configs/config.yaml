@@ -19,6 +19,6 @@ grpc:
   port: 50053
 
 auth:
-  jwt_secret: "your-super-secret-jwt-key-change-in-production"
+  jwt_secret: ""
   jwt_expiry: 24h
   bcrypt_cost: 10

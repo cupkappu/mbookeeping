@@ -276,12 +276,12 @@ func (r *TenantAwareJournalEntryRepository) FinalizeEntry(ctx context.Context, i
 func (r *TenantAwareJournalEntryRepository) GetLinesByEntryID(ctx context.Context, entryID string) ([]*models.JournalLine, error) {
 	query := fmt.Sprintf(`
 		SELECT id, entry_id, account_id, direction, amount, currency, created_at
-		FROM %s
-		WHERE entry_id = ?
+		FROM %s FINAL
+		WHERE entry_id = ? AND tenant_id = ?
 		ORDER BY created_at
 	`, r.linesTable())
 
-	rows, err := r.db.Query(ctx, query, entryID)
+	rows, err := r.db.Query(ctx, query, entryID, r.tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -307,12 +307,12 @@ func (r *TenantAwareJournalEntryRepository) GetLinesByEntryID(ctx context.Contex
 func (r *TenantAwareJournalEntryRepository) GetLinesByAccountID(ctx context.Context, accountID string) ([]*models.JournalLine, error) {
 	query := fmt.Sprintf(`
 		SELECT id, entry_id, account_id, direction, amount, currency, created_at
-		FROM %s
-		WHERE account_id = ?
+		FROM %s FINAL
+		WHERE account_id = ? AND tenant_id = ?
 		ORDER BY created_at
 	`, r.linesTable())
 
-	rows, err := r.db.Query(ctx, query, accountID)
+	rows, err := r.db.Query(ctx, query, accountID, r.tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (r *TenantAwareJournalEntryRepository) List(ctx context.Context, filter Jou
 
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, date, description, status, dr_total, cr_total, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		%s
 		ORDER BY date DESC, created_at DESC
 	`, r.entriesTable(), whereClause)

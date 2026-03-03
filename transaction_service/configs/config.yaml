@@ -23,7 +23,7 @@ rate:
 
 # Identity Service gRPC Connection
 identity:
-  grpc_addr: "identity_service:50052"
+  grpc_addr: "identity_service:50053"
 
 # Logging
 logging:
