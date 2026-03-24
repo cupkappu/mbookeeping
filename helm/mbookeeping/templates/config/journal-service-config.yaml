@@ -1,11 +1,12 @@
 {{- if .Values.journalService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-journal-service-config
   labels:
     {{- include "mbookeeping.journalService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
     app:
       host: "{{ .Values.journalService.config.app.host }}"
@@ -17,19 +18,19 @@ data:
         - "{{ . }}"
 {{- end }}
     clickhouse:
-      host: "{{ .Values.journalService.config.clickhouse.host }}"
-      port: {{ .Values.journalService.config.clickhouse.port }}
+      host: "{{ include "mbookeeping.clickhouse.host" (dict "root" . "host" .Values.journalService.config.clickhouse.host) }}"
+      port: {{ include "mbookeeping.clickhouse.tcpPort" (dict "root" . "port" .Values.journalService.config.clickhouse.port) }}
       database: "{{ .Values.journalService.config.clickhouse.database }}"
-      username: "{{ .Values.journalService.config.clickhouse.username }}"
-      password: "{{ .Values.journalService.config.clickhouse.password }}"
+      username: "{{ include "mbookeeping.clickhouse.user" (dict "root" . "user" .Values.journalService.config.clickhouse.username) }}"
+      password: "{{ include "mbookeeping.clickhouse.password" (dict "root" . "password" .Values.journalService.config.clickhouse.password) }}"
       dial_timeout: {{ .Values.journalService.config.clickhouse.dial_timeout }}
       max_open_conns: {{ .Values.journalService.config.clickhouse.max_open_conns }}
       max_idle_conns: {{ .Values.journalService.config.clickhouse.max_idle_conns }}
     auth:
       jwt_secret: ""
     rateService:
-      grpc_endpoint: "{{ .Values.journalService.config.rateService.grpc_endpoint }}"
-      http_endpoint: "{{ .Values.journalService.config.rateService.http_endpoint }}"
+      grpc_endpoint: "{{ include "mbookeeping.rateService.grpcAddr" . }}"
+      http_endpoint: "{{ include "mbookeeping.rateService.restURL" . }}"
       timeout: {{ .Values.journalService.config.rateService.timeout }}
       retry_count: {{ .Values.journalService.config.rateService.retry_count }}
 {{- end }}

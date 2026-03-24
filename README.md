@@ -13,7 +13,7 @@ A production-ready, multi-tenant accounting and bookkeeping platform built as a 
 
 ## Architecture
 
-8 Go microservices + Next.js frontend communicating over gRPC, with dual REST+gRPC APIs on most services.
+8 Go microservices + Next.js frontend. Service-to-service traffic is mostly gRPC; user-facing traffic is REST plus GraphQL for `journal_service`.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -24,12 +24,12 @@ A production-ready, multi-tenant accounting and bookkeeping platform built as a 
 │                        Microservices                                     │
 │                                                                          │
 │  identity_service  rate_service  journal_service  transaction_service    │
-│    REST :8082        REST :8080    GraphQL :8081     gRPC only :50053    │
-│    gRPC :50053       gRPC :50051   gRPC :50052                           │
+│    REST :8082        REST :8080    GraphQL :8081     REST :8086          │
+│    gRPC :50053       gRPC :50051   gRPC :50052      gRPC :50053          │
 │                                                                          │
 │  social_service   category_service  report_service   admin_service       │
-│    REST :8083       REST :8084        REST :8085        REST+gRPC        │
-│    gRPC :50054                                                           │
+│    REST :8083       REST :8080        REST :8086        REST :8080       │
+│    gRPC :50054                                         gRPC :50056       │
 └────────────────────────────┬────────────────────────────────────────────┘
                              │
 ┌────────────────────────────▼────────────────────────────────────────────┐
@@ -56,9 +56,26 @@ A production-ready, multi-tenant accounting and bookkeeping platform built as a 
 - **gRPC inter-service communication** with shared `pkg/security` module for JWT, rate limiting, and audit logging
 - **rate_service** uses Dijkstra's algorithm with `-log(rate)` weights for indirect currency conversion
 - **journal_service** enforces double-entry rules: ≥2 lines, same currency, balanced debits/credits
-- **transaction_service** is gRPC-only (no REST API)
+- **transaction_service** exposes REST + gRPC; the top-level compose file publishes REST on `:8086` and gRPC on host `:50056`
 - **Per-tenant ClickHouse databases**: `tenants_{tenant_id}.journal_entries`
 - **Shared PostgreSQL** with table-prefix isolation per service (`identity_`, `transaction_`, `social_`, `category_`)
+
+### Docker Compose Published Ports
+
+The root [`docker-compose.yaml`](/Users/kifuko/dev/mbookeeping/docker-compose.yaml) publishes these host ports.
+By default, published ports bind to `127.0.0.1` only; override any mapping via `*_PORT_MAPPING` environment variables in [`.env.example`](/Users/kifuko/dev/mbookeeping/.env.example) if you intentionally need LAN exposure or alternate host ports.
+
+| Service | Host ports | Notes |
+|---------|------------|-------|
+| `frontend` | `3000` | Next.js UI, proxies backend calls via `/api/*` rewrites |
+| `rate_service` | `8080`, `50051` | REST + gRPC |
+| `journal_service` | `8081`, `50052` | GraphQL + gRPC |
+| `identity_service` | `8082`, `50053` | REST + gRPC |
+| `social_service` | `8083`, `50054` | REST + gRPC |
+| `category_service` | `8084` | Maps to container port `8080` |
+| `report_service` | `8085` | Maps to container port `8086` |
+| `transaction_service` | `8086`, `50056` | Host gRPC `50056` maps to container `50053` |
+| `admin_service` | `8087`, `50057` | Host gRPC `50057` maps to container `50056` |
 
 ## Quick Start
 
@@ -71,17 +88,27 @@ A production-ready, multi-tenant accounting and bookkeeping platform built as a 
 ### Run Everything
 
 ```bash
+# Validate compose wiring
+docker compose config >/dev/null
+
+# Optional: customize host port bindings via .env
+# cp .env.example .env
+
 # Start all services and infrastructure
-docker-compose up -d --build
+docker compose up -d --build
 
 # Check health
 curl http://localhost:8080/health   # rate_service
+curl http://localhost:8081/health   # journal_service
 curl http://localhost:8082/health   # identity_service
+curl http://localhost:8083/health   # social_service
 curl http://localhost:8084/health   # category_service
 curl http://localhost:8085/health   # report_service
+curl http://localhost:8086/health   # transaction_service
+curl http://localhost:8087/health   # admin_service
 
 # Frontend
-open http://localhost:3000
+xdg-open http://localhost:3000  # or open it manually in your browser
 ```
 
 ### Run Tests
@@ -119,24 +146,24 @@ cd frontend && npm run dev
 ### Docker Compose
 
 ```bash
-docker-compose up -d --build
-docker-compose ps
-docker-compose logs -f service_name
-docker-compose down
+docker compose up -d --build
+docker compose ps
+docker compose logs -f service_name
+docker compose down
 ```
 
 ### Kubernetes (Helm)
 
 ```bash
-# Add Bitnami charts
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo update
-
-# Install (set a strong JWT secret)
+# Install (set production credentials explicitly, and point images at a reachable registry if needed)
 helm install mbookeeping ./helm/mbookeeping \
   --namespace mbookeeping \
   --create-namespace \
-  --set global.jwtSecret="your-super-secret-jwt-key-minimum-32-chars"
+  --set global.jwtSecret="your-super-secret-jwt-key-minimum-32-chars" \
+  --set postgresql.auth.password="replace-with-a-real-postgres-password" \
+  --set redis.auth.password="replace-with-a-real-redis-password" \
+  --set clickhouse.auth.password="replace-with-a-real-clickhouse-password" \
+  --set global.imageRegistry="ghcr.io/your-org"
 
 # Upgrade
 helm upgrade mbookeeping ./helm/mbookeeping \
@@ -147,7 +174,7 @@ helm upgrade mbookeeping ./helm/mbookeeping \
 helm uninstall mbookeeping --namespace mbookeeping
 ```
 
-See [helm/mbookeeping/README.md](helm/mbookeeping/README.md) for full Helm configuration options.
+See [helm/mbookeeping/README.md](helm/mbookeeping/README.md) for full Helm configuration options, image requirements, and validation commands.
 
 ## Project Structure
 
@@ -199,9 +226,11 @@ DB_PASSWORD=postgres
 DB_NAME=mbookeeping
 
 # gRPC addresses
-JOURNAL_SERVICE_ADDR=journal_service:50052
-RATE_SERVICE_ADDR=rate_service:50051
-IDENTITY_SERVICE_ADDR=identity_service:50053
+JOURNAL_GRPC_ADDR=journal_service:50052
+JOURNAL_HTTP_ADDR=http://journal_service:8081/graphql
+RATE_GRPC_ADDR=rate_service:50051
+RATE_SERVICE_GRPC_ENDPOINT=rate_service:50051
+RATE_SERVICE_HTTP_ENDPOINT=http://rate_service:8080
 
 # Security
 JWT_SECRET=your-secret-key
@@ -233,7 +262,8 @@ JWT_SECRET=your-secret-key
 - **No Go workspace** — each service has its own `go.mod`. Cross-service imports use `replace` directives.
 - **GraphQL codegen**: `cd journal_service && go generate ./...`
 - **Proto codegen**: `cd rate_service && make proto`
-- **Health endpoints**: All REST services expose `GET /health`
+- **Health endpoints**: All HTTP services expose `GET /health`
+- **Frontend routing**: the Next.js app talks to backend services through `/api/*` rewrites; internal service hostnames like `identity_service` only resolve inside the compose network / Kubernetes cluster
 
 ## License
 

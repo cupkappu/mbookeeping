@@ -12,24 +12,35 @@ spec:
       {{- include "mbookeeping.journalService.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config/journal-service-config.yaml") . | sha256sum }}
+        checksum/jwt-secret: {{ include "mbookeeping.jwtSecretChecksum" . }}
       labels:
         {{- include "mbookeeping.journalService.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       initContainers:
         - name: wait-for-clickhouse
           image: busybox:1.36
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           command:
             - sh
             - -c
             - |
-              until nc -z clickhouse 9000; do
+              until nc -z {{ include "mbookeeping.clickhouse.host" (dict "root" . "host" .Values.journalService.config.clickhouse.host) }} {{ include "mbookeeping.clickhouse.tcpPort" (dict "root" . "port" .Values.journalService.config.clickhouse.port) }}; do
                 echo "Waiting for ClickHouse..."
                 sleep 2
               done
       containers:
         - name: journal-service
-          image: "{{ .Values.journalService.image.repository }}:{{ .Values.journalService.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.journalService.image.repository "tag" .Values.journalService.image.tag) | quote }}
           imagePullPolicy: {{ .Values.journalService.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: graphql
               containerPort: {{ .Values.journalService.config.app.port }}
@@ -41,23 +52,12 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  name: {{ include "mbookeeping.jwtSecretName" . }}
                   key: secret
-            - name: CLICKHOUSE_HOST
-              value: {{ .Values.journalService.config.clickhouse.host }}
-            - name: CLICKHOUSE_PORT
-              value: "{{ .Values.journalService.config.clickhouse.port }}"
-            - name: CLICKHOUSE_DATABASE
-              value: {{ .Values.journalService.config.clickhouse.database }}
-            - name: CLICKHOUSE_USERNAME
-              value: {{ .Values.journalService.config.clickhouse.username }}
-            - name: CLICKHOUSE_PASSWORD
-              value: {{ .Values.journalService.config.clickhouse.password }}
-            - name: CONFIG_PATH
-              value: "/app/configs/config.yaml"
           volumeMounts:
             - name: config
               mountPath: /app/configs
+              readOnly: true
           resources:
             {{- toYaml .Values.journalService.resources | nindent 12 }}
           livenessProbe:
@@ -74,8 +74,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: config
-          configMap:
-            name: {{ include "mbookeeping.fullname" . }}-journal-service-config
+          secret:
+            secretName: {{ include "mbookeeping.fullname" . }}-journal-service-config
 ---
 apiVersion: v1
 kind: Service

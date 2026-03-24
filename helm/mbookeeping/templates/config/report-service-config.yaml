@@ -1,16 +1,32 @@
 {{- if .Values.reportService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-report-service-config
   labels:
     {{- include "mbookeeping.reportService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
-    http:
-      port: {{ .Values.reportService.config.http.port }}
+    server:
+      host: "{{ .Values.reportService.config.server.host }}"
+      port: {{ .Values.reportService.config.server.port }}
+    database:
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.reportService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.reportService.config.database.port) }}
+      username: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.reportService.config.database.username) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.reportService.config.database.password) }}"
+      database: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.reportService.config.database.database) }}"
+      table_prefix: "{{ .Values.reportService.config.database.table_prefix }}"
+      max_open_conns: {{ .Values.reportService.config.database.max_open_conns }}
+      max_idle_conns: {{ .Values.reportService.config.database.max_idle_conns }}
+    jwt:
+      secret: ""
     services:
-      transaction_url: "http://{{ include "mbookeeping.fullname" . }}-transaction-service:{{ .Values.transactionService.service.restPort }}"
-      journal_url: "http://{{ include "mbookeeping.fullname" . }}-journal-service:{{ .Values.journalService.service.graphqlPort }}"
-      category_url: "http://{{ include "mbookeeping.fullname" . }}-category-service:{{ .Values.categoryService.service.port }}"
+      transaction:
+        addr: "{{ include "mbookeeping.transactionService.grpcAddr" . }}"
+      journal:
+        addr: "{{ include "mbookeeping.journalService.grpcAddr" . }}"
+      category:
+        addr: "{{ include "mbookeeping.categoryService.restURL" . }}"
 {{- end }}

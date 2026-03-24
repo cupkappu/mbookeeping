@@ -1,22 +1,23 @@
 {{- if .Values.socialService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-social-service-config
   labels:
     {{- include "mbookeeping.socialService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
     app:
       host: "{{ .Values.socialService.config.app.host }}"
       grpc_port: {{ .Values.socialService.config.app.grpc_port }}
       http_port: {{ .Values.socialService.config.app.http_port }}
     database:
-      host: "{{ .Values.socialService.config.database.host }}"
-      port: {{ .Values.socialService.config.database.port }}
-      user: "{{ .Values.socialService.config.database.user }}"
-      password: "{{ .Values.socialService.config.database.password }}"
-      name: "{{ .Values.socialService.config.database.name }}"
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.socialService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.socialService.config.database.port) }}
+      user: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.socialService.config.database.user) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.socialService.config.database.password) }}"
+      name: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.socialService.config.database.name) }}"
       table_prefix: "{{ .Values.socialService.config.database.table_prefix }}"
       sslmode: "{{ .Values.socialService.config.database.sslmode }}"
       max_open_conns: {{ .Values.socialService.config.database.max_open_conns }}

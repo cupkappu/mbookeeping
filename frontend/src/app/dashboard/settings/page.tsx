@@ -20,16 +20,20 @@ export default function SettingsPage() {
   useEffect(() => {
     if (user) {
       profileForm.setFieldsValue({
-        name: user.name,
+        name: user.name || '',
         email: user.email,
+        preferred_currency: user.preferred_currency || 'HKD',
       });
     }
   }, [user, profileForm]);
 
-  const handleProfileUpdate = async (values: { name: string; email: string }) => {
+  const handleProfileUpdate = async (values: { name: string; email: string; preferred_currency: string }) => {
     try {
       setSaving(true);
-      await authApi.updateProfile(values);
+      await authApi.updateProfile({
+        ...values,
+        preferred_currency: values.preferred_currency.toUpperCase(),
+      });
       await fetchProfile();
       message.success('Profile updated successfully');
     } catch {
@@ -94,6 +98,17 @@ export default function SettingsPage() {
               ]}
             >
               <Input prefix={<MailOutlined />} placeholder="Your email" disabled />
+            </Form.Item>
+
+            <Form.Item
+              name="preferred_currency"
+              label="Preferred Currency"
+              rules={[
+                { required: true, message: 'Please select preferred currency' },
+                { pattern: /^[A-Z]{3}$/, message: 'Currency must be a 3-letter code' },
+              ]}
+            >
+              <Input placeholder="e.g. HKD, USD, EUR" maxLength={3} />
             </Form.Item>
 
             <Form.Item>

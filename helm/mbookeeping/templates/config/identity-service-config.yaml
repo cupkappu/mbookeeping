@@ -1,18 +1,19 @@
 {{- if .Values.identityService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-identity-service-config
   labels:
     {{- include "mbookeeping.identityService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
     database:
-      host: "{{ .Values.identityService.config.database.host }}"
-      port: {{ .Values.identityService.config.database.port }}
-      user: "{{ .Values.identityService.config.database.user }}"
-      password: "{{ .Values.identityService.config.database.password }}"
-      name: "{{ .Values.identityService.config.database.name }}"
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.identityService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.identityService.config.database.port) }}
+      user: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.identityService.config.database.user) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.identityService.config.database.password) }}"
+      name: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.identityService.config.database.name) }}"
       table_prefix: "{{ .Values.identityService.config.database.table_prefix }}"
       sslmode: "{{ .Values.identityService.config.database.sslmode }}"
       max_open_conns: {{ .Values.identityService.config.database.max_open_conns }}

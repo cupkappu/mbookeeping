@@ -15,30 +15,46 @@ spec:
       labels:
         {{- include "mbookeeping.frontend.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: frontend
-          image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.frontend.image.repository "tag" .Values.frontend.image.tag) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.frontend.service.port }}
               protocol: TCP
           env:
             - name: NEXT_PUBLIC_API_URL
-              value: "http://{{ include "mbookeeping.fullname" . }}-identity-service:{{ .Values.identityService.service.restPort }}"
+              value: {{ .Values.frontend.env.NEXT_PUBLIC_API_URL | quote }}
+            - name: AUTH_SERVICE_URL
+              value: {{ default (include "mbookeeping.identityService.restURL" .) .Values.frontend.env.AUTH_SERVICE_URL | quote }}
+            - name: TRANSACTION_SERVICE_URL
+              value: {{ default (include "mbookeeping.transactionService.restURL" .) .Values.frontend.env.TRANSACTION_SERVICE_URL | quote }}
+            - name: CATEGORY_SERVICE_URL
+              value: {{ default (include "mbookeeping.categoryService.restURL" .) .Values.frontend.env.CATEGORY_SERVICE_URL | quote }}
+            - name: REPORT_SERVICE_URL
+              value: {{ default (include "mbookeeping.reportService.restURL" .) .Values.frontend.env.REPORT_SERVICE_URL | quote }}
+            - name: JOURNAL_SERVICE_URL
+              value: {{ default (include "mbookeeping.journalService.graphqlURL" .) .Values.frontend.env.JOURNAL_SERVICE_URL | quote }}
+            - name: RATE_SERVICE_URL
+              value: {{ default (include "mbookeeping.rateService.restURL" .) .Values.frontend.env.RATE_SERVICE_URL | quote }}
             - name: HOST
               value: "0.0.0.0"
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
           livenessProbe:
-            httpGet:
-              path: /
+            tcpSocket:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
-            httpGet:
-              path: /
+            tcpSocket:
               port: http
             initialDelaySeconds: 5
             periodSeconds: 5

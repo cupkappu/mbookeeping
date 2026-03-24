@@ -1,18 +1,19 @@
 {{- if .Values.adminService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-admin-service-config
   labels:
     {{- include "mbookeeping.adminService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
     database:
-      host: "{{ .Values.adminService.config.database.host }}"
-      port: {{ .Values.adminService.config.database.port }}
-      user: "{{ .Values.adminService.config.database.user }}"
-      password: "{{ .Values.adminService.config.database.password }}"
-      name: "{{ .Values.adminService.config.database.name }}"
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.adminService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.adminService.config.database.port) }}
+      user: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.adminService.config.database.user) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.adminService.config.database.password) }}"
+      name: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.adminService.config.database.name) }}"
       sslmode: "{{ .Values.adminService.config.database.sslmode }}"
       max_open_conns: {{ .Values.adminService.config.database.max_open_conns }}
       max_idle_conns: {{ .Values.adminService.config.database.max_idle_conns }}
@@ -22,5 +23,5 @@ data:
     grpc:
       port: {{ .Values.adminService.config.grpc.port }}
     services:
-      identity_url: "{{ .Values.adminService.config.services.identity_url }}"
+      identity_url: "{{ include "mbookeeping.identityService.restURL" . }}"
 {{- end }}

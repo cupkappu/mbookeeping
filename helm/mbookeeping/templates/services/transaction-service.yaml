@@ -12,24 +12,47 @@ spec:
       {{- include "mbookeeping.transactionService.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config/transaction-service-config.yaml") . | sha256sum }}
+        checksum/jwt-secret: {{ include "mbookeeping.jwtSecretChecksum" . }}
       labels:
         {{- include "mbookeeping.transactionService.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       initContainers:
         - name: wait-for-postgres
           image: busybox:1.36
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           command:
             - sh
             - -c
             - |
-              until nc -z postgresql 5432; do
+              until nc -z {{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.transactionService.config.database.host) }} {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.transactionService.config.database.port) }}; do
                 echo "Waiting for PostgreSQL..."
+                sleep 2
+              done
+        - name: wait-for-journal-http
+          image: busybox:1.36
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              until wget -qO- http://{{ include "mbookeeping.journalService.serviceName" . }}:{{ .Values.journalService.service.graphqlPort }}/health >/dev/null 2>&1; do
+                echo "Waiting for Journal Service HTTP health endpoint..."
                 sleep 2
               done
       containers:
         - name: transaction-service
-          image: "{{ .Values.transactionService.image.repository }}:{{ .Values.transactionService.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.transactionService.image.repository "tag" .Values.transactionService.image.tag) | quote }}
           imagePullPolicy: {{ .Values.transactionService.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.transactionService.config.app.http_port }}
@@ -41,29 +64,28 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  name: {{ include "mbookeeping.jwtSecretName" . }}
                   key: secret
             - name: DB_HOST
-              value: {{ .Values.transactionService.config.database.host }}
+              value: {{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.transactionService.config.database.host) | quote }}
             - name: DB_PORT
-              value: "{{ .Values.transactionService.config.database.port }}"
+              value: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.transactionService.config.database.port) | quote }}
             - name: DB_USER
-              value: {{ .Values.transactionService.config.database.username }}
+              value: {{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.transactionService.config.database.username) | quote }}
             - name: DB_PASSWORD
-              value: {{ .Values.transactionService.config.database.password }}
+              value: {{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.transactionService.config.database.password) | quote }}
             - name: DB_NAME
-              value: {{ .Values.transactionService.config.database.name }}
-            - name: JOURNAL_SERVICE_ADDR
-              value: {{ .Values.transactionService.config.journal.grpc_addr }}
-            - name: RATE_SERVICE_ADDR
-              value: {{ .Values.transactionService.config.rate.grpc_addr }}
-            - name: IDENTITY_SERVICE_ADDR
-              value: {{ .Values.transactionService.config.identity.grpc_addr }}
-            - name: CONFIG_PATH
-              value: "/app/configs/config.yaml"
+              value: {{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.transactionService.config.database.name) | quote }}
+            - name: JOURNAL_GRPC_ADDR
+              value: {{ include "mbookeeping.journalService.grpcAddr" . | quote }}
+            - name: JOURNAL_HTTP_ADDR
+              value: {{ printf "%s/graphql" (include "mbookeeping.journalService.graphqlURL" .) | quote }}
+            - name: RATE_GRPC_ADDR
+              value: {{ include "mbookeeping.rateService.grpcAddr" . | quote }}
           volumeMounts:
             - name: config
               mountPath: /app/configs
+              readOnly: true
           resources:
             {{- toYaml .Values.transactionService.resources | nindent 12 }}
           livenessProbe:
@@ -80,8 +102,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: config
-          configMap:
-            name: {{ include "mbookeeping.fullname" . }}-transaction-service-config
+          secret:
+            secretName: {{ include "mbookeeping.fullname" . }}-transaction-service-config
 ---
 apiVersion: v1
 kind: Service

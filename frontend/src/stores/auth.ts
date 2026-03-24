@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@/types';
 import { authApi } from '@/lib/api';
+import { clearClientSession, getStoredToken, persistClientSession } from '@/lib/session';
 
 interface AuthStore {
   user: User | null;
@@ -26,9 +27,7 @@ export const useAuthStore = create<AuthStore>()(
         set({ loading: true });
         try {
           const response = await authApi.login(email, password);
-          localStorage.setItem('token', response.token);
-          // Also set cookie for middleware access
-          document.cookie = `token=${response.token}; path=/; max-age=86400`;
+          persistClientSession(response.token);
           set({
             user: response.user,
             token: response.token,
@@ -46,9 +45,7 @@ export const useAuthStore = create<AuthStore>()(
         set({ loading: true });
         try {
           const response = await authApi.register(email, password);
-          localStorage.setItem('token', response.token);
-          // Also set cookie for middleware access
-          document.cookie = `token=${response.token}; path=/; max-age=86400`;
+          persistClientSession(response.token);
           set({
             user: response.user,
             token: response.token,
@@ -63,9 +60,7 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: () => {
-        localStorage.removeItem('token');
-        // Clear the cookie as well
-        document.cookie = 'token=; path=/; max-age=0';
+        clearClientSession();
         set({
           user: null,
           token: null,
@@ -74,14 +69,26 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       fetchProfile: async () => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
+        const token = getStoredToken();
+        if (!token) {
+          clearClientSession();
+          set({
+            user: null,
+            token: null,
+            isAuthenticated: false,
+          });
+          return;
+        }
 
         try {
           const user = await authApi.getProfile();
-          set({ user });
+          set({
+            user,
+            token,
+            isAuthenticated: true,
+          });
         } catch {
-          localStorage.removeItem('token');
+          clearClientSession();
           set({
             user: null,
             token: null,

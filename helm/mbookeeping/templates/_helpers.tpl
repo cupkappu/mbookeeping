@@ -188,10 +188,239 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/*
 JWT Secret helper
 */}}
-{{- define "mbookeeping.jwtSecret" -}}
-{{- if .Values.global.jwtSecret }}
-{{- .Values.global.jwtSecret }}
-{{- else }}
-{{- randAlphaNum 32 }}
+{{- define "mbookeeping.jwtSecretName" -}}
+{{- printf "%s-jwt" (include "mbookeeping.fullname" .) -}}
+{{- end }}
+
+{{- define "mbookeeping.jwtSecretValue" -}}
+{{- if hasKey .Values.global "_resolvedJwtSecret" -}}
+{{- index .Values.global "_resolvedJwtSecret" -}}
+{{- else -}}
+{{- $secretName := include "mbookeeping.jwtSecretName" . -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $secretValue := "" -}}
+{{- if and $existing (hasKey $existing.data "secret") -}}
+{{- $secretValue = (index $existing.data "secret" | b64dec) -}}
+{{- else if .Values.global.jwtSecret -}}
+{{- $secretValue = .Values.global.jwtSecret -}}
+{{- else -}}
+{{- $secretValue = randAlphaNum 48 -}}
+{{- end -}}
+{{- $_ := set .Values.global "_resolvedJwtSecret" $secretValue -}}
+{{- $secretValue -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.jwtSecretChecksum" -}}
+{{- $secretName := include "mbookeeping.jwtSecretName" . -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- if .Values.global.jwtSecret -}}
+{{- sha256sum .Values.global.jwtSecret -}}
+{{- else if and $existing (hasKey $existing.data "secret") -}}
+{{- sha256sum (index $existing.data "secret") -}}
+{{- else -}}
+{{- sha256sum $secretName -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Resolve image references with optional global registry prefix.
+*/}}
+{{- define "mbookeeping.image" -}}
+{{- $registry := trimSuffix "/" (default "" .registry) -}}
+{{- if $registry -}}
+{{- printf "%s/%s:%s" $registry .repository .tag -}}
+{{- else -}}
+{{- printf "%s:%s" .repository .tag -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Common imagePullSecrets block for workloads.
+*/}}
+{{- define "mbookeeping.imagePullSecrets" -}}
+{{- if .Values.global.imagePullSecrets }}
+imagePullSecrets:
+{{- range .Values.global.imagePullSecrets }}
+  - name: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{/*
+Common container security defaults
+*/}}
+{{- define "mbookeeping.containerSecurityContext" -}}
+{{- if .Values.global.containerSecurityContext -}}
+{{ toYaml .Values.global.containerSecurityContext }}
+{{- else -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+    - ALL
+{{- end }}
+{{- end }}
+
+{{/*
+Common pod security defaults
+*/}}
+{{- define "mbookeeping.podSecurityContext" -}}
+{{- if .Values.global.podSecurityContext -}}
+{{ toYaml .Values.global.podSecurityContext }}
+{{- else -}}
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+{{- end }}
+
+{{/*
+Reject placeholder credentials in production-like installs.
+*/}}
+{{- define "mbookeeping.validateValues" -}}
+{{- $errors := list -}}
+{{- if eq (default "development" .Values.global.environment) "production" -}}
+  {{- if and .Values.postgresql.enabled (or (not .Values.postgresql.auth.password) (contains "change-me" .Values.postgresql.auth.password)) -}}
+    {{- $errors = append $errors "postgresql.auth.password must be set to a non-placeholder value when global.environment=production" -}}
+  {{- end -}}
+  {{- if and .Values.redis.enabled .Values.redis.auth.enabled (or (not .Values.redis.auth.password) (contains "change-me" .Values.redis.auth.password)) -}}
+    {{- $errors = append $errors "redis.auth.password must be set to a non-placeholder value when global.environment=production" -}}
+  {{- end -}}
+  {{- if and .Values.clickhouse.enabled (or (not .Values.clickhouse.auth.password) (contains "change-me" .Values.clickhouse.auth.password)) -}}
+    {{- $errors = append $errors "clickhouse.auth.password must be set to a non-placeholder value when global.environment=production" -}}
+  {{- end -}}
+  {{- range .Values.ingress.hosts }}
+    {{- if contains "example.com" .host -}}
+      {{- $errors = append $errors "ingress.hosts[*].host must be replaced with a real hostname when global.environment=production" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if gt (len $errors) 0 -}}
+{{- fail (printf "invalid mbookeeping chart values:\n- %s" (join "\n- " $errors)) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Dependency service helpers
+*/}}
+{{- define "mbookeeping.postgresql.host" -}}
+{{- $root := .root -}}
+{{- if $root.Values.postgresql.enabled -}}
+{{- printf "%s-postgresql" $root.Release.Name -}}
+{{- else -}}
+{{- .host -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.postgresql.port" -}}
+{{- $root := .root -}}
+{{- if $root.Values.postgresql.enabled -}}
+{{- printf "%v" $root.Values.postgresql.service.ports.postgresql -}}
+{{- else -}}
+{{- printf "%v" .port -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.postgresql.user" -}}
+{{- $root := .root -}}
+{{- if $root.Values.postgresql.enabled -}}
+{{- $root.Values.postgresql.auth.username -}}
+{{- else -}}
+{{- .user -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.postgresql.password" -}}
+{{- $root := .root -}}
+{{- if $root.Values.postgresql.enabled -}}
+{{- $root.Values.postgresql.auth.password -}}
+{{- else -}}
+{{- .password -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.postgresql.database" -}}
+{{- $root := .root -}}
+{{- if $root.Values.postgresql.enabled -}}
+{{- $root.Values.postgresql.auth.database -}}
+{{- else -}}
+{{- .database -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.redis.addr" -}}
+{{- $root := .root -}}
+{{- if $root.Values.redis.enabled -}}
+{{- printf "%s-redis-master:%v" $root.Release.Name $root.Values.redis.service.ports.redis -}}
+{{- else -}}
+{{- .addr -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.redis.password" -}}
+{{- $root := .root -}}
+{{- if and $root.Values.redis.enabled $root.Values.redis.auth.enabled -}}
+{{- $root.Values.redis.auth.password -}}
+{{- else -}}
+{{- .password -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.clickhouse.host" -}}
+{{- $root := .root -}}
+{{- if $root.Values.clickhouse.enabled -}}
+{{- printf "%s-clickhouse" $root.Release.Name -}}
+{{- else -}}
+{{- .host -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.clickhouse.tcpPort" -}}
+{{- $root := .root -}}
+{{- if $root.Values.clickhouse.enabled -}}
+{{- printf "%v" $root.Values.clickhouse.service.ports.tcp -}}
+{{- else -}}
+{{- printf "%v" .port -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.clickhouse.user" -}}
+{{- $root := .root -}}
+{{- if $root.Values.clickhouse.enabled -}}
+{{- $root.Values.clickhouse.auth.username -}}
+{{- else -}}
+{{- .user -}}
+{{- end -}}
+{{- end }}
+
+{{- define "mbookeeping.clickhouse.password" -}}
+{{- $root := .root -}}
+{{- if $root.Values.clickhouse.enabled -}}
+{{- $root.Values.clickhouse.auth.password -}}
+{{- else -}}
+{{- .password -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Internal service names and endpoints
+*/}}
+{{- define "mbookeeping.frontend.serviceName" -}}{{ include "mbookeeping.fullname" . }}-frontend{{- end }}
+{{- define "mbookeeping.rateService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-rate-service{{- end }}
+{{- define "mbookeeping.journalService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-journal-service{{- end }}
+{{- define "mbookeeping.identityService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-identity-service{{- end }}
+{{- define "mbookeeping.transactionService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-transaction-service{{- end }}
+{{- define "mbookeeping.socialService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-social-service{{- end }}
+{{- define "mbookeeping.categoryService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-category-service{{- end }}
+{{- define "mbookeeping.reportService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-report-service{{- end }}
+{{- define "mbookeeping.adminService.serviceName" -}}{{ include "mbookeeping.fullname" . }}-admin-service{{- end }}
+
+{{- define "mbookeeping.identityService.restURL" -}}http://{{ include "mbookeeping.identityService.serviceName" . }}:{{ .Values.identityService.service.restPort }}{{- end }}
+{{- define "mbookeeping.rateService.restURL" -}}http://{{ include "mbookeeping.rateService.serviceName" . }}:{{ .Values.rateService.service.restPort }}{{- end }}
+{{- define "mbookeeping.rateService.grpcAddr" -}}{{ include "mbookeeping.rateService.serviceName" . }}:{{ .Values.rateService.service.grpcPort }}{{- end }}
+{{- define "mbookeeping.journalService.graphqlURL" -}}http://{{ include "mbookeeping.journalService.serviceName" . }}:{{ .Values.journalService.service.graphqlPort }}{{- end }}
+{{- define "mbookeeping.journalService.grpcAddr" -}}{{ include "mbookeeping.journalService.serviceName" . }}:{{ .Values.journalService.service.grpcPort }}{{- end }}
+{{- define "mbookeeping.transactionService.restURL" -}}http://{{ include "mbookeeping.transactionService.serviceName" . }}:{{ .Values.transactionService.service.restPort }}{{- end }}
+{{- define "mbookeeping.transactionService.grpcAddr" -}}{{ include "mbookeeping.transactionService.serviceName" . }}:{{ .Values.transactionService.service.grpcPort }}{{- end }}
+{{- define "mbookeeping.categoryService.restURL" -}}http://{{ include "mbookeeping.categoryService.serviceName" . }}:{{ .Values.categoryService.service.port }}{{- end }}
+{{- define "mbookeeping.reportService.restURL" -}}http://{{ include "mbookeeping.reportService.serviceName" . }}:{{ .Values.reportService.service.port }}{{- end }}
+{{- define "mbookeeping.adminService.restURL" -}}http://{{ include "mbookeeping.adminService.serviceName" . }}:{{ .Values.adminService.service.restPort }}{{- end }}

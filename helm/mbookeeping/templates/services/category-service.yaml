@@ -12,49 +12,51 @@ spec:
       {{- include "mbookeeping.categoryService.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config/category-service-config.yaml") . | sha256sum }}
+        checksum/jwt-secret: {{ include "mbookeeping.jwtSecretChecksum" . }}
       labels:
         {{- include "mbookeeping.categoryService.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       initContainers:
         - name: wait-for-postgres
           image: busybox:1.36
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           command:
             - sh
             - -c
             - |
-              until nc -z postgresql 5432; do
+              until nc -z {{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.categoryService.config.database.host) }} {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.categoryService.config.database.port) }}; do
                 echo "Waiting for PostgreSQL..."
                 sleep 2
               done
       containers:
         - name: category-service
-          image: "{{ .Values.categoryService.image.repository }}:{{ .Values.categoryService.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.categoryService.image.repository "tag" .Values.categoryService.image.tag) | quote }}
           imagePullPolicy: {{ .Values.categoryService.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
-              containerPort: {{ .Values.categoryService.config.port | default 8084 }}
+              containerPort: {{ .Values.categoryService.config.app.http_port }}
               protocol: TCP
           env:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  name: {{ include "mbookeeping.jwtSecretName" . }}
                   key: secret
-            - name: DB_HOST
-              value: {{ .Values.categoryService.config.database.host }}
-            - name: DB_PORT
-              value: "{{ .Values.categoryService.config.database.port }}"
-            - name: DB_USER
-              value: {{ .Values.categoryService.config.database.username }}
-            - name: DB_PASSWORD
-              value: {{ .Values.categoryService.config.database.password }}
-            - name: DB_NAME
-              value: {{ .Values.categoryService.config.database.name }}
             - name: CONFIG_PATH
               value: "/app/configs/config.yaml"
           volumeMounts:
             - name: config
               mountPath: /app/configs
+              readOnly: true
           resources:
             {{- toYaml .Values.categoryService.resources | nindent 12 }}
           livenessProbe:
@@ -71,8 +73,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: config
-          configMap:
-            name: {{ include "mbookeeping.fullname" . }}-category-service-config
+          secret:
+            secretName: {{ include "mbookeeping.fullname" . }}-category-service-config
 ---
 apiVersion: v1
 kind: Service

@@ -38,46 +38,47 @@ The frontend is exposed via LoadBalancer. Get the URL by running:
 
 The services are accessible within the cluster:
 
-  - Frontend: http://{{ include "mbookeeping.fullname" . }}-frontend:{{ .Values.frontend.service.port }}
-  - Identity Service: http://{{ include "mbookeeping.fullname" . }}-identity-service:{{ .Values.identityService.service.restPort }}
-  - Rate Service: http://{{ include "mbookeeping.fullname" . }}-rate-service:{{ .Values.rateService.service.restPort }}
-  - Journal Service: http://{{ include "mbookeeping.fullname" . }}-journal-service:{{ .Values.journalService.service.graphqlPort }}
-  - Category Service: http://{{ include "mbookeeping.fullname" . }}-category-service:{{ .Values.categoryService.service.port }}
-  - Report Service: http://{{ include "mbookeeping.fullname" . }}-report-service:{{ .Values.reportService.service.port }}
-  - Social Service: http://{{ include "mbookeeping.fullname" . }}-social-service:{{ .Values.socialService.service.restPort }}
+  - Frontend: http://{{ include "mbookeeping.frontend.serviceName" . }}:{{ .Values.frontend.service.port }}
+  - Identity Service: {{ include "mbookeeping.identityService.restURL" . }}
+  - Rate Service: {{ include "mbookeeping.rateService.restURL" . }}
+  - Journal Service: {{ include "mbookeeping.journalService.graphqlURL" . }}
+  - Category Service: {{ include "mbookeeping.categoryService.restURL" . }}
+  - Report Service: {{ include "mbookeeping.reportService.restURL" . }}
+  - Social Service: http://{{ include "mbookeeping.socialService.serviceName" . }}:{{ .Values.socialService.service.restPort }}
 
 {{- end }}
 
 ## Service Endpoints
 
 {{- if .Values.identityService.enabled }}
-- Identity Service REST API: http://{{ include "mbookeeping.fullname" . }}-identity-service:{{ .Values.identityService.service.restPort }}
-- Identity Service gRPC: {{ include "mbookeeping.fullname" . }}-identity-service:{{ .Values.identityService.service.grpcPort }}
+- Identity Service REST API: {{ include "mbookeeping.identityService.restURL" . }}
+- Identity Service gRPC: {{ include "mbookeeping.identityService.serviceName" . }}:{{ .Values.identityService.service.grpcPort }}
 {{- end }}
 {{- if .Values.rateService.enabled }}
-- Rate Service REST API: http://{{ include "mbookeeping.fullname" . }}-rate-service:{{ .Values.rateService.service.restPort }}
-- Rate Service gRPC: {{ include "mbookeeping.fullname" . }}-rate-service:{{ .Values.rateService.service.grpcPort }}
+- Rate Service REST API: {{ include "mbookeeping.rateService.restURL" . }}
+- Rate Service gRPC: {{ include "mbookeeping.rateService.grpcAddr" . }}
 {{- end }}
 {{- if .Values.journalService.enabled }}
-- Journal Service GraphQL: http://{{ include "mbookeeping.fullname" . }}-journal-service:{{ .Values.journalService.service.graphqlPort }}/graphql
-- Journal Service gRPC: {{ include "mbookeeping.fullname" . }}-journal-service:{{ .Values.journalService.service.grpcPort }}
+- Journal Service GraphQL: {{ include "mbookeeping.journalService.graphqlURL" . }}/graphql
+- Journal Service gRPC: {{ include "mbookeeping.journalService.grpcAddr" . }}
 {{- end }}
 {{- if .Values.transactionService.enabled }}
-- Transaction Service gRPC: {{ include "mbookeeping.fullname" . }}-transaction-service:{{ .Values.transactionService.service.grpcPort }}
+- Transaction Service REST API: {{ include "mbookeeping.transactionService.restURL" . }}
+- Transaction Service gRPC: {{ include "mbookeeping.transactionService.grpcAddr" . }}
 {{- end }}
 {{- if .Values.socialService.enabled }}
-- Social Service REST API: http://{{ include "mbookeeping.fullname" . }}-social-service:{{ .Values.socialService.service.restPort }}
-- Social Service gRPC: {{ include "mbookeeping.fullname" . }}-social-service:{{ .Values.socialService.service.grpcPort }}
+- Social Service REST API: http://{{ include "mbookeeping.socialService.serviceName" . }}:{{ .Values.socialService.service.restPort }}
+- Social Service gRPC: {{ include "mbookeeping.socialService.serviceName" . }}:{{ .Values.socialService.service.grpcPort }}
 {{- end }}
 {{- if .Values.categoryService.enabled }}
-- Category Service REST API: http://{{ include "mbookeeping.fullname" . }}-category-service:{{ .Values.categoryService.service.port }}
+- Category Service REST API: {{ include "mbookeeping.categoryService.restURL" . }}
 {{- end }}
 {{- if .Values.reportService.enabled }}
-- Report Service REST API: http://{{ include "mbookeeping.fullname" . }}-report-service:{{ .Values.reportService.service.port }}
+- Report Service REST API: {{ include "mbookeeping.reportService.restURL" . }}
 {{- end }}
 {{- if .Values.adminService.enabled }}
-- Admin Service REST API: http://{{ include "mbookeeping.fullname" . }}-admin-service:{{ .Values.adminService.service.restPort }}
-- Admin Service gRPC: {{ include "mbookeeping.fullname" . }}-admin-service:{{ .Values.adminService.service.grpcPort }}
+- Admin Service REST API: {{ include "mbookeeping.adminService.restURL" . }}
+- Admin Service gRPC: {{ include "mbookeeping.adminService.serviceName" . }}:{{ .Values.adminService.service.grpcPort }}
 {{- end }}
 
 ## Security Notes
@@ -106,7 +107,7 @@ View all pods:
 
 View logs for a specific service:
 
-  kubectl logs --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "mbookeeping.fullname" . }}-identity-service"
+  kubectl logs --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "mbookeeping.name" . }}-identity-service"
 
 Get service endpoints:
 
@@ -123,10 +124,10 @@ Check if services are healthy:
   kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-rate-service -- wget -qO- http://localhost:{{ .Values.rateService.config.http.port }}/health
   {{- end }}
   {{- if .Values.categoryService.enabled }}
-  kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-category-service -- wget -qO- http://localhost:{{ .Values.categoryService.config.http.port }}/health
+  kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-category-service -- wget -qO- http://localhost:{{ .Values.categoryService.config.app.http_port }}/health
   {{- end }}
   {{- if .Values.reportService.enabled }}
-  kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-report-service -- wget -qO- http://localhost:{{ .Values.reportService.config.http.port }}/health
+  kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-report-service -- wget -qO- http://localhost:{{ .Values.reportService.config.server.port }}/health
   {{- end }}
   {{- if .Values.socialService.enabled }}
   kubectl exec -it deploy/{{ include "mbookeeping.fullname" . }}-social-service -- wget -qO- http://localhost:{{ .Values.socialService.config.app.http_port }}/health

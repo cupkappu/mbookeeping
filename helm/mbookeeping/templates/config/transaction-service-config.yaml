@@ -1,27 +1,26 @@
 {{- if .Values.transactionService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-transaction-service-config
   labels:
     {{- include "mbookeeping.transactionService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
     app:
       http_port: {{ .Values.transactionService.config.app.http_port }}
       grpc_port: {{ .Values.transactionService.config.app.grpc_port }}
     database:
-      host: "{{ .Values.transactionService.config.database.host }}"
-      port: {{ .Values.transactionService.config.database.port }}
-      username: "{{ .Values.transactionService.config.database.username }}"
-      password: "{{ .Values.transactionService.config.database.password }}"
-      name: "{{ .Values.transactionService.config.database.name }}"
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.transactionService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.transactionService.config.database.port) }}
+      username: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.transactionService.config.database.username) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.transactionService.config.database.password) }}"
+      name: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.transactionService.config.database.name) }}"
       table_prefix: "{{ .Values.transactionService.config.database.table_prefix }}"
       sslmode: "{{ .Values.transactionService.config.database.sslmode }}"
     journal:
-      grpc_addr: "{{ .Values.transactionService.config.journal.grpc_addr }}"
+      grpc_addr: "{{ include "mbookeeping.journalService.grpcAddr" . }}"
     rate:
-      grpc_addr: "{{ .Values.transactionService.config.rate.grpc_addr }}"
-    identity:
-      grpc_addr: "{{ .Values.transactionService.config.identity.grpc_addr }}"
+      grpc_addr: "{{ include "mbookeeping.rateService.grpcAddr" . }}"
 {{- end }}

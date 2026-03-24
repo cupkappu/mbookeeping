@@ -12,13 +12,22 @@ spec:
       {{- include "mbookeeping.rateService.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config/rate-service-config.yaml") . | sha256sum }}
+        checksum/jwt-secret: {{ include "mbookeeping.jwtSecretChecksum" . }}
       labels:
         {{- include "mbookeeping.rateService.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       containers:
         - name: rate-service
-          image: "{{ .Values.rateService.image.repository }}:{{ .Values.rateService.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.rateService.image.repository "tag" .Values.rateService.image.tag) | quote }}
           imagePullPolicy: {{ .Values.rateService.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.rateService.config.http.port }}
@@ -30,17 +39,21 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  name: {{ include "mbookeeping.jwtSecretName" . }}
                   key: secret
-            - name: REDIS_ADDR
-              value: {{ .Values.rateService.config.redis.addr }}
-            - name: CONFIG_PATH
-              value: "/app/configs/config.yaml"
           volumeMounts:
             - name: config
               mountPath: /app/configs
+              readOnly: true
           resources:
             {{- toYaml .Values.rateService.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /health
@@ -55,8 +68,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: config
-          configMap:
-            name: {{ include "mbookeeping.fullname" . }}-rate-service-config
+          secret:
+            secretName: {{ include "mbookeeping.fullname" . }}-rate-service-config
 ---
 apiVersion: v1
 kind: Service

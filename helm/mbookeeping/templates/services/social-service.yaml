@@ -12,24 +12,35 @@ spec:
       {{- include "mbookeeping.socialService.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config/social-service-config.yaml") . | sha256sum }}
+        checksum/jwt-secret: {{ include "mbookeeping.jwtSecretChecksum" . }}
       labels:
         {{- include "mbookeeping.socialService.selectorLabels" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "mbookeeping.podSecurityContext" . | nindent 8 }}
+      {{- include "mbookeeping.imagePullSecrets" . | nindent 6 }}
       initContainers:
         - name: wait-for-postgres
           image: busybox:1.36
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           command:
             - sh
             - -c
             - |
-              until nc -z postgresql 5432; do
+              until nc -z {{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.socialService.config.database.host) }} {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.socialService.config.database.port) }}; do
                 echo "Waiting for PostgreSQL..."
                 sleep 2
               done
       containers:
         - name: social-service
-          image: "{{ .Values.socialService.image.repository }}:{{ .Values.socialService.image.tag }}"
+          image: {{ include "mbookeeping.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.socialService.image.repository "tag" .Values.socialService.image.tag) | quote }}
           imagePullPolicy: {{ .Values.socialService.image.pullPolicy }}
+          securityContext:
+            {{- include "mbookeeping.containerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.socialService.config.app.http_port }}
@@ -41,23 +52,14 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "mbookeeping.fullname" . }}-jwt
+                  name: {{ include "mbookeeping.jwtSecretName" . }}
                   key: secret
-            - name: DB_HOST
-              value: {{ .Values.socialService.config.database.host }}
-            - name: DB_PORT
-              value: "{{ .Values.socialService.config.database.port }}"
-            - name: DB_USER
-              value: {{ .Values.socialService.config.database.user }}
-            - name: DB_PASSWORD
-              value: {{ .Values.socialService.config.database.password }}
-            - name: DB_NAME
-              value: {{ .Values.socialService.config.database.name }}
             - name: CONFIG_PATH
               value: "/app/configs/config.yaml"
           volumeMounts:
             - name: config
               mountPath: /app/configs
+              readOnly: true
           resources:
             {{- toYaml .Values.socialService.resources | nindent 12 }}
           livenessProbe:
@@ -74,8 +76,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: config
-          configMap:
-            name: {{ include "mbookeeping.fullname" . }}-social-service-config
+          secret:
+            secretName: {{ include "mbookeeping.fullname" . }}-social-service-config
 ---
 apiVersion: v1
 kind: Service

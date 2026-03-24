@@ -1,101 +1,109 @@
-# mbookeeping 部署指南
+# mbookeeping Deployment Guide
 
-## 快速部署
+## Docker Compose
 
-```bash
-# 1. 构建并启动所有服务
-docker-compose up -d --build
-
-# 2. 查看服务状态
-docker-compose ps
-
-# 3. 查看日志
-docker-compose logs -f
-
-# 4. 停止所有服务
-docker-compose down
-```
-
-## 服务端口
-
-| 服务 | 端口 | 协议 |
-|------|------|------|
-| rate_service | 8080 / 50051 | REST + gRPC |
-| journal_service | 8080 | GraphQL |
-| identity_service | 8082 / 50052 | REST + gRPC |
-| transaction_service | 50053 | gRPC |
-| social_service | 8083 / 50054 | REST + gRPC |
-| category_service | 8084 | REST |
-| report_service | 8085 | REST |
-
-## 基础设施
-
-| 组件 | 端口 | 说明 |
-|------|------|------|
-| Redis | 6379 | 缓存 |
-| ClickHouse | 8123 | 日志存储 |
-| PostgreSQL | 5432 | 主数据库 |
-
-## 环境变量
-
-所有服务支持以下环境变量：
+Validate and start the local stack from the repository root:
 
 ```bash
-# 数据库配置
-DB_HOST=postgres
-DB_PORT=5432
-DB_USER=postgres
-DB_PASSWORD=postgres
-DB_NAME=mbookeeping
-DB_TABLE_PREFIX=service_  # 服务前缀
-
-# gRPC 服务地址
-JOURNAL_SERVICE_ADDR=journal_service:50051
-RATE_SERVICE_ADDR=rate_service:50051
-IDENTITY_SERVICE_ADDR=identity_service:50052
+docker compose config >/dev/null
+docker compose up -d --build
+docker compose ps
 ```
 
-## 健康检查
+The root compose file mounts the repo configs for `rate_service`, `journal_service`, `identity_service`, `transaction_service`, `social_service`, `category_service`, and `report_service`, so local config edits are picked up without rebuilding images.
+
+### Published host ports
+
+By default, all published ports bind to `127.0.0.1` only.
+Override any published port via the corresponding `*_PORT_MAPPING` environment variable in [`docker-compose.yaml`](/Users/kifuko/dev/mbookeeping/docker-compose.yaml) if you intentionally need LAN exposure.
+
+| Service | Host ports | Notes |
+|---------|------------|-------|
+| `frontend` | `3000` | Next.js UI |
+| `rate_service` | `8080`, `50051` | REST + gRPC |
+| `journal_service` | `8081`, `50052` | GraphQL + gRPC |
+| `identity_service` | `8082`, `50053` | REST + gRPC |
+| `social_service` | `8083`, `50054` | REST + gRPC |
+| `category_service` | `8084` | Container listens on `8080` |
+| `report_service` | `8085` | Container listens on `8086` |
+| `transaction_service` | `8086`, `50056` | Host gRPC `50056` maps to container `50053` |
+| `admin_service` | `8087`, `50057` | Host gRPC `50057` maps to container `50056` |
+| `postgres` | `5432` | Shared PostgreSQL |
+| `redis` | `6379` | Rate cache |
+| `clickhouse` | `8123`, `9000` | Journal storage |
+
+### Health checks
 
 ```bash
-# 检查所有服务健康状态
-curl http://localhost:8080/health   # rate_service
-curl http://localhost:8081/health   # journal_service
-curl http://localhost:8082/health   # identity_service
-curl http://localhost:8083/health   # social_service
-curl http://localhost:8084/health   # category_service
-curl http://localhost:8085/health   # report_service
+curl http://localhost:8080/health
+curl http://localhost:8081/health
+curl http://localhost:8082/health
+curl http://localhost:8083/health
+curl http://localhost:8084/health
+curl http://localhost:8085/health
+curl http://localhost:8086/health
+curl http://localhost:8087/health
 ```
 
-## 数据持久化
+### Frontend routing
+
+Open `http://localhost:3000`. The frontend proxies backend calls through its own `/api/*` rewrites. Container DNS names such as `identity_service` or `journal_service` are only valid inside the compose network, not from the host browser.
+
+### Common operations
 
 ```bash
-# 备份 PostgreSQL
-docker exec mbookeeping-postgres pg_dump -U postgres mbookeeping > backup.sql
-
-# 备份 ClickHouse
-docker exec mbookeeping-clickhouse clickhouse-client -q "SELECT * FROM journal_entries FORMAT CSVWithNames" > journal_backup.csv
-
-# 备份 Redis
-docker exec mbookeeping-redis redis-cli BGSAVE
-docker cp mbookeeping-redis:/data/dump.rdb ./redis_backup.rdb
+docker compose logs -f
+docker compose logs -f transaction_service
+docker compose down
+docker compose down -v
 ```
 
-## 更新部署
+## Helm
+
+The chart lives in [`helm/mbookeeping`](helm/mbookeeping) and vendors Bitnami `postgresql`, `redis`, and `clickhouse` dependencies under `charts/`.
+
+Prerequisites:
+
+- Kubernetes 1.24+
+- Helm 3.x
+- Application images already built and reachable from the cluster
+
+Example install:
 
 ```bash
-# 拉取最新代码并重新部署
-git pull
-docker-compose down
-docker-compose up -d --build
+helm install mbookeeping ./helm/mbookeeping \
+  --namespace mbookeeping \
+  --create-namespace \
+  --set global.jwtSecret="replace-with-a-real-secret" \
+  --set postgresql.auth.password="replace-with-a-real-postgres-password" \
+  --set redis.auth.password="replace-with-a-real-redis-password" \
+  --set clickhouse.auth.password="replace-with-a-real-clickhouse-password" \
+  --set global.imageRegistry="ghcr.io/your-org"
 ```
 
-## 清理
+If you need a private registry secret:
 
 ```bash
-# 停止服务并删除数据卷
-docker-compose down -v
-
-# 删除所有镜像
-docker-compose down --rmi all
+helm install mbookeeping ./helm/mbookeeping \
+  --namespace mbookeeping \
+  --create-namespace \
+  --set global.jwtSecret="replace-with-a-real-secret" \
+  --set postgresql.auth.password="replace-with-a-real-postgres-password" \
+  --set redis.auth.password="replace-with-a-real-redis-password" \
+  --set clickhouse.auth.password="replace-with-a-real-clickhouse-password" \
+  --set global.imageRegistry="ghcr.io/your-org" \
+  --set global.imagePullSecrets[0]=regcred
 ```
+
+### Helm validation
+
+```bash
+docker run --rm -v "$PWD:/work" -w /work alpine/helm:3.14.4 lint ./helm/mbookeeping
+docker run --rm -v "$PWD:/work" -w /work alpine/helm:3.14.4 template mbookeeping ./helm/mbookeeping >/tmp/mbookeeping-helm.yaml
+```
+
+When you render with `-f helm/mbookeeping/values-production.yaml`, the chart now fails fast if PostgreSQL, Redis, ClickHouse, or ingress host values are still left as placeholders.
+
+### Current operational note
+
+The Helm `db-migrations` hook is still a placeholder job. PostgreSQL-backed services currently create their tables on startup; if you need managed SQL migrations, add real migration commands before relying on the hook for schema rollout.

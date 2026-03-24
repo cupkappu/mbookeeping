@@ -1,20 +1,32 @@
 {{- if .Values.categoryService.enabled }}
 apiVersion: v1
-kind: ConfigMap
+kind: Secret
 metadata:
   name: {{ include "mbookeeping.fullname" . }}-category-service-config
   labels:
     {{- include "mbookeeping.categoryService.labels" . | nindent 4 }}
-data:
+type: Opaque
+stringData:
   config.yaml: |
+    app:
+      host: "{{ .Values.categoryService.config.app.host }}"
+      grpc_port: {{ .Values.categoryService.config.app.grpc_port }}
+      http_port: {{ .Values.categoryService.config.app.http_port }}
     database:
-      host: "{{ .Values.categoryService.config.database.host }}"
-      port: {{ .Values.categoryService.config.database.port }}
-      username: "{{ .Values.categoryService.config.database.username }}"
-      password: "{{ .Values.categoryService.config.database.password }}"
-      name: "{{ .Values.categoryService.config.database.name }}"
+      host: "{{ include "mbookeeping.postgresql.host" (dict "root" . "host" .Values.categoryService.config.database.host) }}"
+      port: {{ include "mbookeeping.postgresql.port" (dict "root" . "port" .Values.categoryService.config.database.port) }}
+      user: "{{ include "mbookeeping.postgresql.user" (dict "root" . "user" .Values.categoryService.config.database.user) }}"
+      password: "{{ include "mbookeeping.postgresql.password" (dict "root" . "password" .Values.categoryService.config.database.password) }}"
+      name: "{{ include "mbookeeping.postgresql.database" (dict "root" . "database" .Values.categoryService.config.database.name) }}"
       table_prefix: "{{ .Values.categoryService.config.database.table_prefix }}"
       sslmode: "{{ .Values.categoryService.config.database.sslmode }}"
-    http:
-      port: 8084
+      max_open_conns: {{ .Values.categoryService.config.database.max_open_conns }}
+      max_idle_conns: {{ .Values.categoryService.config.database.max_idle_conns }}
+      conn_max_lifetime: {{ .Values.categoryService.config.database.conn_max_lifetime }}
+    jwt:
+      secret: ""
+      expiry: {{ .Values.categoryService.config.jwt.expiry | quote }}
+    logging:
+      level: {{ .Values.categoryService.config.logging.level | quote }}
+      format: {{ .Values.categoryService.config.logging.format | quote }}
 {{- end }}

@@ -3,8 +3,10 @@
 
 # Global configuration
 global:
-  # JWT secret for service authentication (REQUIRED - change in production)
-  jwtSecret: "change-me-in-production-minimum-32-characters-long"
+  # JWT secret for service authentication.
+  # If empty, the chart will generate a random 48-char secret on first install and reuse it on upgrade
+  # (via lookup against the rendered Secret). For production, set an explicit high-entropy value.
+  jwtSecret: ""
 
   # Docker image registry
   imageRegistry: ""
@@ -18,7 +20,8 @@ postgresql:
   enabled: true
   auth:
     username: "postgres"
-    password: "postgres"
+    # dev-only default; replace for production.
+    password: "mbookeeping-dev-postgres-local-only"
     database: "mbookeeping"
   primary:
     persistence:
@@ -33,7 +36,8 @@ redis:
   enabled: true
   architecture: "standalone"
   auth:
-    enabled: false
+    enabled: true
+    password: "mbookeeping-dev-redis-local-only"
   master:
     persistence:
       enabled: true
@@ -47,7 +51,11 @@ clickhouse:
   enabled: true
   auth:
     username: "default"
-    password: "test"
+    # dev-only default; replace for production.
+    password: "mbookeeping-dev-clickhouse-local-only"
+  # Match the local docker-compose topology unless intentionally overridden.
+  shards: 1
+  replicaCount: 1
   persistence:
     enabled: true
     size: 20Gi
@@ -85,7 +93,15 @@ frontend:
     type: ClusterIP
     port: 3000
   env:
-    NEXT_PUBLIC_API_URL: "http://identity-service:8082"
+    # Browser-facing public base URL. Keep empty when the frontend only talks to
+    # backend services through Next.js rewrites.
+    NEXT_PUBLIC_API_URL: ""
+    AUTH_SERVICE_URL: ""
+    TRANSACTION_SERVICE_URL: ""
+    CATEGORY_SERVICE_URL: ""
+    REPORT_SERVICE_URL: ""
+    JOURNAL_SERVICE_URL: ""
+    RATE_SERVICE_URL: ""
   resources:
     limits:
       cpu: 500m
@@ -116,6 +132,7 @@ rateService:
   config:
     redis:
       addr: "redis-master:6379"
+      password: ""
     http:
       port: 8080
     grpc:
@@ -142,6 +159,24 @@ rateService:
             ETH_USDT: 2500.0
             SOL_USDT: 100.0
             BTC_ETH: 18.0
+      - name: "frankfurter"
+        type: "frankfurter"
+        currencies:
+          - EUR
+          - USD
+          - GBP
+          - JPY
+          - CNY
+          - HKD
+        config:
+          ttl: 60
+      - name: "aggregator"
+        type: "aggregator"
+        currencies: []
+        config:
+          providers:
+            - "static"
+            - "frankfurter"
 
 # Journal Service configuration
 journalService:
@@ -238,7 +273,7 @@ transactionService:
   service:
     type: ClusterIP
     restPort: 8086
-    grpcPort: 50056
+    grpcPort: 50053
   resources:
     limits:
       cpu: 500m
@@ -249,7 +284,7 @@ transactionService:
   config:
     app:
       http_port: 8086
-      grpc_port: 50056
+      grpc_port: 50053
     database:
       host: "postgresql"
       port: 5432
@@ -311,7 +346,7 @@ categoryService:
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
-    port: 8084
+    port: 8080
   resources:
     limits:
       cpu: 500m
@@ -320,14 +355,27 @@ categoryService:
       cpu: 100m
       memory: 128Mi
   config:
+    app:
+      host: "0.0.0.0"
+      grpc_port: 50054
+      http_port: 8080
     database:
       host: "postgresql"
       port: 5432
-      username: "postgres"
+      user: "postgres"
       password: "postgres"
       name: "mbookeeping"
       table_prefix: "category_"
       sslmode: "disable"
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime: "5m"
+    jwt:
+      secret: ""  # Uses global.jwtSecret
+      expiry: "24h"
+    logging:
+      level: "info"
+      format: "json"
 
 # Report Service configuration
 reportService:
@@ -339,7 +387,7 @@ reportService:
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
-    port: 8085
+    port: 8086
   resources:
     limits:
       cpu: 500m
@@ -348,8 +396,27 @@ reportService:
       cpu: 100m
       memory: 128Mi
   config:
-    http:
-      port: 8085
+    server:
+      host: "0.0.0.0"
+      port: 8086
+    database:
+      host: "postgresql"
+      port: 5432
+      username: "postgres"
+      password: "postgres"
+      database: "mbookeeping"
+      table_prefix: "report_"
+      max_open_conns: 25
+      max_idle_conns: 5
+    jwt:
+      secret: ""  # Uses global.jwtSecret
+    services:
+      transaction:
+        addr: "transaction-service:50053"
+      journal:
+        addr: "journal-service:50052"
+      category:
+        addr: "http://category-service:8080"
 
 # Admin Service configuration
 adminService:
@@ -361,8 +428,8 @@ adminService:
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
-    restPort: 8087
-    grpcPort: 50057
+    restPort: 8080
+    grpcPort: 50056
   resources:
     limits:
       cpu: 500m
@@ -382,9 +449,9 @@ adminService:
       max_idle_conns: 5
       conn_max_lifetime: "5m"
     http:
-      port: 8087
+      port: 8080
     grpc:
-      port: 50057
+      port: 50056
     services:
       identity_url: "http://identity-service:8082"
 

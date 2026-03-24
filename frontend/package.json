@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "npm run lint"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run lint"
   },
   "dependencies": {
     "@ant-design/charts": "^2.6.7",
@@ -26,8 +27,8 @@
     "@types/node": "^20.11.0",
     "@types/react": "^18.2.48",
     "@types/react-dom": "^18.2.18",
-    "eslint": "^9.39.2",
-    "eslint-config-next": "^16.1.6",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "14.2.28",
     "playwright": "^1.58.1",
     "typescript": "^5.3.3"
   }
