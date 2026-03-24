@@ -2,6 +2,8 @@
 
 .PHONY: build run test test-integration test-e2e test-e2e-rest test-e2e-grpc test-e2e-all test-e2e-graph test-e2e-cache clean deps proto
 
+UNIT_TEST_PACKAGES := $(shell go list ./... | grep -v '/tests/e2e')
+
 # Build the server
 build:
 	go build -o server ./cmd/server
@@ -25,10 +27,10 @@ proto:
 
 # Run unit tests (if any)
 test:
-	go test ./... -v -short
+	go test $(UNIT_TEST_PACKAGES) -v -short
 
 test-integration:
-	go test ./... -v -short
+	go test $(UNIT_TEST_PACKAGES) -v
 
 # Run all E2E tests
 test-e2e: ## Run all E2E tests

@@ -82,6 +82,38 @@ func TestAccountService_Create(t *testing.T) {
 		assert.Nil(t, account)
 		assert.Contains(t, err.Error(), "invalid account type")
 	})
+
+	t.Run("returns error when currency is empty", func(t *testing.T) {
+		input := CreateAccountInput{
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "",
+		}
+
+		account, err := svc.Create(ctx, "tenant-1", input)
+
+		require.Error(t, err)
+		assert.Nil(t, account)
+		assert.Contains(t, err.Error(), "currency is required")
+	})
+
+	t.Run("normalizes trimmed input and currency casing", func(t *testing.T) {
+		input := CreateAccountInput{
+			Code:     " 1002 ",
+			Name:     " Cash Reserve ",
+			Type:     models.AccountTypeAsset,
+			Currency: " hkd ",
+		}
+
+		account, err := svc.Create(ctx, "tenant-1", input)
+
+		require.NoError(t, err)
+		assert.NotNil(t, account)
+		assert.Equal(t, "1002", account.Code)
+		assert.Equal(t, "Cash Reserve", account.Name)
+		assert.Equal(t, "HKD", account.Currency)
+	})
 }
 
 func TestAccountService_GetByID(t *testing.T) {
@@ -280,6 +312,26 @@ func TestCreateAccountInput_Validate(t *testing.T) {
 			Currency: "USD",
 		}
 		assert.Error(t, input.Validate())
+	})
+
+	t.Run("returns error for empty currency", func(t *testing.T) {
+		input := CreateAccountInput{
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "",
+		}
+		assert.ErrorIs(t, input.Validate(), ErrAccountCurrencyRequired)
+	})
+
+	t.Run("returns error for invalid currency format", func(t *testing.T) {
+		input := CreateAccountInput{
+			Code:     "1001",
+			Name:     "Cash",
+			Type:     models.AccountTypeAsset,
+			Currency: "US",
+		}
+		assert.ErrorIs(t, input.Validate(), ErrInvalidAccountCurrency)
 	})
 }
 

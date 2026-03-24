@@ -2,6 +2,11 @@ package provider
 
 import "time"
 
+type timedRateCacheEntry struct {
+	Value     float64
+	ExpiresAt time.Time
+}
+
 // Rate represents an exchange rate between two assets.
 type Rate struct {
 	Base      string    `json:"base"`
@@ -18,11 +23,11 @@ func (r *Rate) Key() string {
 
 // Edge represents a directed edge in the rate graph.
 type Edge struct {
-	From    string
-	To      string
-	Rate    float64
-	Source  string
-	Weight  float64 // -log(rate) for shortest path
+	From   string
+	To     string
+	Rate   float64
+	Source string
+	Weight float64 // -log(rate) for shortest path
 }
 
 // Pair returns the asset pair.

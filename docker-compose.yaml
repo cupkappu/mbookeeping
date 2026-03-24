@@ -1,12 +1,16 @@
-version: '3.8'
+x-basic-security: &basic-security
+  security_opt:
+    - no-new-privileges:true
 
 services:
   # Redis for rate_service caching
   redis:
+    <<: *basic-security
     image: redis:7-alpine
     container_name: mbookeeping-redis
     ports:
-      - "6379:6379"
+      # Default binds to localhost only; override e.g. "0.0.0.0:6379:6379" if you need LAN access.
+      - "${REDIS_PORT_MAPPING:-127.0.0.1:6379:6379}"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -14,13 +18,22 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   # ClickHouse for journal_service
   clickhouse:
+    <<: *basic-security
     image: clickhouse/clickhouse-server:23.8
     container_name: mbookeeping-clickhouse
+    environment:
+      CLICKHOUSE_DB: journal_service
+      # dev-only defaults; override via env in production-like compose usage.
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-mbookeeping-dev-clickhouse-local-only}
     ports:
-      - "8123:8123"
+      # Default binds to localhost only; override if you need host access.
+      - "${CLICKHOUSE_HTTP_PORT_MAPPING:-127.0.0.1:8123:8123}"
+      - "${CLICKHOUSE_TCP_PORT_MAPPING:-127.0.0.1:9000:9000}"
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     ulimits:
@@ -28,191 +41,368 @@ services:
         soft: 262144
         hard: 262144
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8123/"]
+      test: ["CMD-SHELL", "clickhouse-client -u $$CLICKHOUSE_USER --password=$$CLICKHOUSE_PASSWORD -q 'SELECT 1' >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 15s
+    restart: unless-stopped
 
   # PostgreSQL shared instance
   postgres:
+    <<: *basic-security
     image: postgres:15-alpine
     container_name: mbookeeping-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: mbookeeping
+      # dev-only defaults; override via env in production-like compose usage.
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-mbookeeping}
     ports:
-      - "5432:5432"
+      # Default binds to localhost only; override e.g. "0.0.0.0:5432:5432" if you need LAN access.
+      - "${POSTGRES_PORT_MAPPING:-127.0.0.1:5432:5432}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mbookeeping"]
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
 
   # rate_service (REST :8080, gRPC :50051)
   rate_service:
+    <<: *basic-security
     build:
-      context: ./rate_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: rate_service/Dockerfile
     container_name: mbookeeping-rate-service
     ports:
-      - "8080:8080"
-      - "50051:50051"
+      - "${RATE_HTTP_PORT_MAPPING:-127.0.0.1:8080:8080}"
+      - "${RATE_GRPC_PORT_MAPPING:-127.0.0.1:50051:50051}"
     environment:
-      - REDIS_ADDR=redis:6379
-      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-for-local-development-only}
+      CONFIG_PATH: /app/configs/config.yaml
+      REDIS_ADDR: redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
+    volumes:
+      - ./rate_service/configs:/app/configs:ro
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
     restart: unless-stopped
 
   # journal_service (GraphQL :8081, gRPC :50052)
   journal_service:
+    <<: *basic-security
     build:
       context: .
       dockerfile: journal_service/Dockerfile
     container_name: mbookeeping-journal-service
     ports:
-      - "8081:8081"
-      - "50052:50052"
+      - "${JOURNAL_HTTP_PORT_MAPPING:-127.0.0.1:8081:8081}"
+      - "${JOURNAL_GRPC_PORT_MAPPING:-127.0.0.1:50052:50052}"
     environment:
-      - CLICKHOUSE_HOST=clickhouse
-      - CLICKHOUSE_PORT=9000
-      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-for-local-development-only}
+      CONFIG_PATH: /app/configs/config.yaml
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_DATABASE: journal_service
+      CLICKHOUSE_USERNAME: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-mbookeeping-dev-clickhouse-local-only}
+      RATE_SERVICE_GRPC_ENDPOINT: rate_service:50051
+      RATE_SERVICE_HTTP_ENDPOINT: http://rate_service:8080
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
+    volumes:
+      - ./journal_service/configs:/app/configs:ro
     depends_on:
       clickhouse:
         condition: service_healthy
+      rate_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   # identity_service (REST :8082, gRPC :50053)
   identity_service:
+    <<: *basic-security
     build:
-      context: ./identity_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: identity_service/Dockerfile
     container_name: mbookeeping-identity-service
     ports:
-      - "8082:8082"
-      - "50053:50053"
+      - "${IDENTITY_HTTP_PORT_MAPPING:-127.0.0.1:8082:8082}"
+      - "${IDENTITY_GRPC_PORT_MAPPING:-127.0.0.1:50053:50053}"
     volumes:
-      - ./identity_service/configs:/app/configs
+      - ./identity_service/configs:/app/configs:ro
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=mbookeeping
-      - DB_TABLE_PREFIX=identity_
-      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-for-local-development-only}
+      CONFIG_PATH: /app/configs/config.yaml
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: ${POSTGRES_DB:-mbookeeping}
+      DB_TABLE_PREFIX: identity_
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
-  # transaction_service (REST :8086, gRPC :50053)
+  # transaction_service (REST :8086, gRPC container :50053, host :50056)
   transaction_service:
+    <<: *basic-security
     build:
-      context: ./transaction_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: transaction_service/Dockerfile
     container_name: mbookeeping-transaction-service
     ports:
-      - "8086:8086"
-      - "50056:50053"
+      - "${TRANSACTION_HTTP_PORT_MAPPING:-127.0.0.1:8086:8086}"
+      - "${TRANSACTION_GRPC_PORT_MAPPING:-127.0.0.1:50056:50053}"
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=mbookeeping
-      - DB_TABLE_PREFIX=transaction_
-      - JOURNAL_SERVICE_ADDR=journal_service:50052
-      - RATE_SERVICE_ADDR=rate_service:50051
-      - IDENTITY_SERVICE_ADDR=identity_service:50053
-      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-for-local-development-only}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: ${POSTGRES_DB:-mbookeeping}
+      DB_TABLE_PREFIX: transaction_
+      JOURNAL_GRPC_ADDR: journal_service:50052
+      JOURNAL_HTTP_ADDR: http://journal_service:8081/graphql
+      RATE_GRPC_ADDR: rate_service:50051
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
+    volumes:
+      - ./transaction_service/configs:/app/configs:ro
     depends_on:
-      - identity_service
-      - journal_service
-      - rate_service
+      postgres:
+        condition: service_healthy
+      identity_service:
+        condition: service_healthy
+      journal_service:
+        condition: service_healthy
+      rate_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8086/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   # social_service (REST :8083, gRPC :50054)
   social_service:
+    <<: *basic-security
     build:
-      context: ./social_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: social_service/Dockerfile
     container_name: mbookeeping-social-service
     ports:
-      - "8083:8083"
-      - "50054:50054"
+      - "${SOCIAL_HTTP_PORT_MAPPING:-127.0.0.1:8083:8083}"
+      - "${SOCIAL_GRPC_PORT_MAPPING:-127.0.0.1:50054:50054}"
     volumes:
-      - ./social_service/configs:/app/configs
+      - ./social_service/configs:/app/configs:ro
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=mbookeeping
-      - DB_TABLE_PREFIX=social_
-      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-for-local-development-only}
+      CONFIG_PATH: /app/configs/config.yaml
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
-  # category_service (REST :8084)
+  # category_service (REST container :8080, host :8084)
   category_service:
+    <<: *basic-security
     build:
       context: ./category_service
       dockerfile: Dockerfile
     container_name: mbookeeping-category-service
     ports:
-      - "8084:8084"
+      - "${CATEGORY_HTTP_PORT_MAPPING:-127.0.0.1:8084:8080}"
     volumes:
-      - ./category_service/configs:/app/configs
+      - ./category_service/configs:/app/configs:ro
     environment:
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=mbookeeping
-      - DB_TABLE_PREFIX=category_
+      CONFIG_PATH: /app/configs/config.yaml
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
-  # report_service (REST :8085)
+  # report_service (REST container :8086, host :8085)
   report_service:
+    <<: *basic-security
     build:
-      context: ./report_service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: report_service/Dockerfile
     container_name: mbookeeping-report-service
     ports:
-      - "8085:8085"
+      - "${REPORT_HTTP_PORT_MAPPING:-127.0.0.1:8085:8086}"
     volumes:
-      - ./report_service/configs:/app/configs
+      - ./report_service/configs:/app/configs:ro
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
     depends_on:
-      - transaction_service
-      - journal_service
-      - category_service
+      transaction_service:
+        condition: service_healthy
+      journal_service:
+        condition: service_healthy
+      category_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8086/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # admin_service (REST container :8080, host :8087; gRPC container :50056, host :50057)
+  admin_service:
+    <<: *basic-security
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM golang:1.25-alpine AS builder
+        ENV GOTOOLCHAIN=auto
+
+        WORKDIR /app
+
+        COPY admin_service/go.mod admin_service/go.sum ./admin_service/
+        COPY pkg/security/ ./pkg/security/
+
+        WORKDIR /app/admin_service
+        RUN go mod download
+
+        COPY admin_service/ ./
+
+        RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o server ./cmd/server
+
+        FROM alpine:latest
+
+        RUN apk --no-cache add ca-certificates
+
+        WORKDIR /app
+
+        COPY --from=builder /app/admin_service/server .
+
+        CMD ["./server"]
+    container_name: mbookeeping-admin-service
+    ports:
+      - "${ADMIN_HTTP_PORT_MAPPING:-127.0.0.1:8087:8080}"
+      - "${ADMIN_GRPC_PORT_MAPPING:-127.0.0.1:50057:50056}"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-for-local-development-only-change-me}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-mbookeeping}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /app/configs
+        cat > /app/configs/config.yaml <<EOF
+        database:
+          host: "postgres"
+          port: 5432
+          user: "$$POSTGRES_USER"
+          password: "$$POSTGRES_PASSWORD"
+          name: "$$POSTGRES_DB"
+          sslmode: "disable"
+          max_open_conns: 25
+          max_idle_conns: 5
+          conn_max_lifetime: 5m
+        http:
+          port: 8080
+        grpc:
+          port: 50056
+        services:
+          identity_url: "http://identity_service:8082"
+        EOF
+        exec ./server -config /app/configs/config.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity_service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   # frontend (Next.js :3000)
   frontend:
+    <<: *basic-security
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: mbookeeping-frontend
     ports:
-      - "3000:3000"
+      # Frontend is the intended entrypoint; override if you need LAN access.
+      - "${FRONTEND_PORT_MAPPING:-127.0.0.1:3000:3000}"
     environment:
-      - NEXT_PUBLIC_API_URL=http://identity_service:8082
-      - HOST=0.0.0.0
+      NEXT_PUBLIC_API_URL: http://localhost:8082
+      AUTH_SERVICE_URL: http://identity_service:8082
+      TRANSACTION_SERVICE_URL: http://transaction_service:8086
+      CATEGORY_SERVICE_URL: http://category_service:8080
+      REPORT_SERVICE_URL: http://report_service:8086
+      JOURNAL_SERVICE_URL: http://journal_service:8081
+      RATE_SERVICE_URL: http://rate_service:8080
+      HOST: 0.0.0.0
     depends_on:
-      - identity_service
-      - rate_service
-      - category_service
+      identity_service:
+        condition: service_healthy
+      journal_service:
+        condition: service_healthy
+      rate_service:
+        condition: service_healthy
+      category_service:
+        condition: service_healthy
+      transaction_service:
+        condition: service_healthy
+      report_service:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const net=require('net');const s=net.connect(3000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));s.setTimeout(2000,()=>{s.destroy();process.exit(1)});",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

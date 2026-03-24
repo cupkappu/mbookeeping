@@ -1,3 +1,6 @@
+//go:build e2e
+// +build e2e
+
 package e2e
 
 import (
@@ -5,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,9 +16,9 @@ import (
 	"github.com/mbookeeping/journal_service/internal/repository"
 )
 
-const (
-	testJWTSecret = "test-jwt-secret-key"
-	testBaseURL   = "http://localhost:8081"
+var (
+	testBaseURL   = resolveTestBaseURL()
+	testJWTSecret = resolveTestJWTSecret()
 )
 
 // TestMain handles test setup and teardown
@@ -24,17 +28,21 @@ func TestMain(m *testing.M) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Try to make a simple request to check if server is running
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testBaseURL+"/graphql", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testBaseURL+"/health", nil)
 	if err != nil {
 		fmt.Printf("FATAL: Failed to create request: %v\n", err)
 		os.Exit(1)
 	}
 
 	resp, err := client.http.Do(req)
-	if err != nil || resp.StatusCode == 0 {
-		fmt.Printf("FATAL: Server not responding at %s\n", testBaseURL)
-		fmt.Println("Start the server with: make run-test-server")
+	if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+		fmt.Printf("FATAL: Journal service health check failed at %s/health\n", testBaseURL)
+		if err != nil {
+			fmt.Printf("Error: %v\n", err)
+		} else {
+			fmt.Printf("HTTP status: %d\n", resp.StatusCode)
+		}
+		fmt.Println("Set JOURNAL_E2E_BASE_URL if the service is reachable via a non-default address.")
 		os.Exit(1)
 	}
 	if resp != nil {
@@ -167,6 +175,7 @@ func createTenantTables(tenantID string, cfg *config.Config) error {
 		CREATE TABLE IF NOT EXISTS %s.journal_lines (
 			id String,
 			entry_id String,
+			tenant_id String,
 			account_id String,
 			direction String,
 			amount Decimal(18, 4),
@@ -251,4 +260,21 @@ func defaultClickHouseHost() string {
 		return "localhost"
 	}
 	return "localhost"
+}
+
+func resolveTestBaseURL() string {
+	if baseURL := strings.TrimSpace(os.Getenv("JOURNAL_E2E_BASE_URL")); baseURL != "" {
+		return strings.TrimRight(baseURL, "/")
+	}
+	return "http://localhost:8081"
+}
+
+func resolveTestJWTSecret() string {
+	if secret := strings.TrimSpace(os.Getenv("JOURNAL_E2E_JWT_SECRET")); secret != "" {
+		return secret
+	}
+	if secret := strings.TrimSpace(os.Getenv("JWT_SECRET")); secret != "" {
+		return secret
+	}
+	return "test-jwt-secret-key"
 }

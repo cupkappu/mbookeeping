@@ -2,8 +2,10 @@ package grpchandler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -92,11 +94,15 @@ func (s *TransactionServer) CreateTransaction(ctx context.Context, req *transact
 	}
 
 	input := service.CreateTransactionInput{
-		Type:        txType,
-		Description: req.Description,
-		Currency:    req.Currency,
-		Legs:        legs,
-		Metadata:    nil, // Set from proto if needed
+		Type:                 txType,
+		Description:          req.Description,
+		Currency:             req.Currency,
+		Legs:                 legs,
+		CategoryID:           extractCategoryID(req.CategoryId, req.Metadata),
+		Metadata:             normalizeMetadata(req.Metadata),
+		OccurredAt:           extractOccurredAt(req.OccurredAt, req.Metadata),
+		SourceAccountID:      parseOptionalString(req.SourceAccountId, extractFirstMetadataField(req.Metadata, "source_account_id", "from_account_id")),
+		DestinationAccountID: parseOptionalString(req.DestinationAccountId, extractFirstMetadataField(req.Metadata, "destination_account_id", "to_account_id")),
 	}
 
 	tx, err := s.txService.Create(ctx, tenantID, userID, input)
@@ -206,6 +212,11 @@ func (s *TransactionServer) CompleteTransaction(ctx context.Context, req *transa
 	tx, err := s.txService.Complete(ctx, tenantID, txID)
 	if err != nil {
 		s.logger.Error("failed to complete transaction", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidTransaction) {
+			return &transaction.CompleteTransactionResponse{
+				ErrorMessage: "conflict: " + err.Error(),
+			}, nil
+		}
 		return &transaction.CompleteTransactionResponse{
 			ErrorMessage: err.Error(),
 		}, nil
@@ -235,6 +246,11 @@ func (s *TransactionServer) CancelTransaction(ctx context.Context, req *transact
 	tx, err := s.txService.Cancel(ctx, tenantID, txID)
 	if err != nil {
 		s.logger.Error("failed to cancel transaction", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidTransaction) {
+			return &transaction.CancelTransactionResponse{
+				ErrorMessage: "conflict: " + err.Error(),
+			}, nil
+		}
 		return &transaction.CancelTransactionResponse{
 			ErrorMessage: err.Error(),
 		}, nil
@@ -298,11 +314,12 @@ func (s *TransactionServer) CreateExpense(ctx context.Context, req *transaction.
 	}
 
 	tx, err := s.txService.CreateExpense(ctx, tenantID, userID, service.CreateExpenseInput{
-		Description: req.Description,
-		Amount:      amount,
-		Currency:    req.Currency,
-		FromUserID:  userID,
-		ToExternal:  req.ToExternal,
+		Description:     req.Description,
+		Amount:          amount,
+		Currency:        req.Currency,
+		FromUserID:      userID,
+		ToExternal:      req.ToExternal,
+		SourceAccountID: req.SourceAccountId,
 	})
 	if err != nil {
 		s.logger.Error("failed to create expense", zap.Error(err))
@@ -340,11 +357,12 @@ func (s *TransactionServer) CreateIncome(ctx context.Context, req *transaction.C
 	}
 
 	tx, err := s.txService.CreateIncome(ctx, tenantID, userID, service.CreateIncomeInput{
-		Description:  req.Description,
-		Amount:       amount,
-		Currency:     req.Currency,
-		ToUserID:     userID,
-		FromExternal: req.FromExternal,
+		Description:          req.Description,
+		Amount:               amount,
+		Currency:             req.Currency,
+		ToUserID:             userID,
+		FromExternal:         req.FromExternal,
+		DestinationAccountID: req.DestinationAccountId,
 	})
 	if err != nil {
 		s.logger.Error("failed to create income", zap.Error(err))
@@ -394,11 +412,13 @@ func (s *TransactionServer) CreateTransfer(ctx context.Context, req *transaction
 	}
 
 	tx, err := s.txService.CreateTransfer(ctx, tenantID, userID, service.CreateTransferInput{
-		Description: req.Description,
-		Amount:      amount,
-		Currency:    req.Currency,
-		FromUserID:  fromUserID,
-		ToUserID:    toUserID,
+		Description:          req.Description,
+		Amount:               amount,
+		Currency:             req.Currency,
+		FromUserID:           fromUserID,
+		ToUserID:             toUserID,
+		SourceAccountID:      req.SourceAccountId,
+		DestinationAccountID: req.DestinationAccountId,
 	})
 	if err != nil {
 		s.logger.Error("failed to create transfer", zap.Error(err))
@@ -610,19 +630,144 @@ func transactionToProto(tx *models.Transaction) *transaction.Transaction {
 	if tx.Metadata != nil {
 		metadata = *tx.Metadata
 	}
+	categoryID := extractCategoryIDFromMetadata(metadata)
+	if tx.CategoryID != nil {
+		categoryID = tx.CategoryID.String()
+	}
+
+	journalEntryID := extractJournalEntryIDFromMetadata(metadata)
+	if tx.JournalEntryID != nil {
+		journalEntryID = *tx.JournalEntryID
+	}
+
+	occurredAt := tx.CreatedAt
+	if !tx.OccurredAt.IsZero() {
+		occurredAt = tx.OccurredAt
+	}
 
 	return &transaction.Transaction{
-		Id:          tx.ID.String(),
-		TenantId:    tx.TenantID.String(),
-		UserId:      tx.UserID.String(),
-		Type:        transactionTypeToProto(tx.Type),
-		Description: tx.Description,
-		Status:      statusToProto(tx.Status),
-		Metadata:    metadata,
-		Legs:        legs,
-		CreatedAt:   timestamppb.New(tx.CreatedAt),
-		UpdatedAt:   timestamppb.New(tx.UpdatedAt),
+		Id:                   tx.ID.String(),
+		TenantId:             tx.TenantID.String(),
+		UserId:               tx.UserID.String(),
+		Type:                 transactionTypeToProto(tx.Type),
+		Description:          tx.Description,
+		Status:               statusToProto(tx.Status),
+		Metadata:             metadata,
+		Legs:                 legs,
+		CreatedAt:            timestamppb.New(tx.CreatedAt),
+		UpdatedAt:            timestamppb.New(tx.UpdatedAt),
+		CategoryId:           categoryID,
+		JournalEntryId:       journalEntryID,
+		OccurredAt:           timestamppb.New(occurredAt),
+		CompletedAt:          completedAtToProto(tx.CompletedAt),
+		SourceAccountId:      transactionAccountValue(tx.SourceAccountID, metadata, "source_account_id", "from_account_id"),
+		DestinationAccountId: transactionAccountValue(tx.DestinationAccountID, metadata, "destination_account_id", "to_account_id"),
 	}
+}
+
+func completedAtToProto(value *time.Time) *timestamppb.Timestamp {
+	if value == nil || value.IsZero() {
+		return nil
+	}
+	return timestamppb.New(value.UTC())
+}
+
+func normalizeMetadata(raw string) *string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func extractCategoryID(rawCategoryID, metadata string) *uuid.UUID {
+	if parsed := parseOptionalUUID(rawCategoryID); parsed != nil {
+		return parsed
+	}
+	if parsed := parseOptionalUUID(extractCategoryIDFromMetadata(metadata)); parsed != nil {
+		return parsed
+	}
+	return nil
+}
+
+func parseOptionalUUID(raw string) *uuid.UUID {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil
+	}
+	parsed, err := uuid.Parse(value)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}
+
+func parseOptionalString(values ...string) *string {
+	for _, raw := range values {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		return &trimmed
+	}
+	return nil
+}
+
+func extractOccurredAt(primary *timestamppb.Timestamp, metadata string) *time.Time {
+	if primary != nil && !primary.AsTime().IsZero() {
+		t := primary.AsTime().UTC()
+		return &t
+	}
+
+	dateRaw := extractMetadataField(metadata, "date")
+	if strings.TrimSpace(dateRaw) == "" {
+		return nil
+	}
+
+	layouts := []string{time.RFC3339, "2006-01-02"}
+	for _, layout := range layouts {
+		if parsed, err := time.Parse(layout, dateRaw); err == nil {
+			t := parsed.UTC()
+			return &t
+		}
+	}
+
+	return nil
+}
+
+func extractCategoryIDFromMetadata(metadata string) string {
+	return extractMetadataField(metadata, "category_id")
+}
+
+func extractJournalEntryIDFromMetadata(metadata string) string {
+	return extractMetadataField(metadata, "journal_entry_id")
+}
+
+func extractFirstMetadataField(metadata string, keys ...string) string {
+	for _, key := range keys {
+		if value := extractMetadataField(metadata, key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func transactionAccountValue(primary *string, metadata string, keys ...string) string {
+	if primary != nil && strings.TrimSpace(*primary) != "" {
+		return strings.TrimSpace(*primary)
+	}
+	return extractFirstMetadataField(metadata, keys...)
+}
+
+func extractMetadataField(metadata, key string) string {
+	if strings.TrimSpace(metadata) == "" {
+		return ""
+	}
+	var payload map[string]string
+	if err := json.Unmarshal([]byte(metadata), &payload); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(payload[key])
 }
 
 func legToProto(leg *models.Leg) *transaction.Leg {

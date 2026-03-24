@@ -79,6 +79,14 @@ func (s *ReportService) GetSummaryReport(ctx context.Context, tenantID uuid.UUID
 	categoryAmounts := make(map[string]*models.CategorySummary)
 
 	for _, tx := range transactions {
+		anchor := reportAnchorTime(tx)
+		if anchor.Before(from) || anchor.After(to) {
+			continue
+		}
+		if tx.Status != "" && tx.Status != "COMPLETED" {
+			continue
+		}
+
 		categoryName := ""
 		if tx.CategoryID != nil {
 			categoryName = categoryMap[*tx.CategoryID]
@@ -190,6 +198,14 @@ func (s *ReportService) GetTrendReport(ctx context.Context, tenantID uuid.UUID, 
 		}
 
 		for _, tx := range transactions {
+			anchor := reportAnchorTime(tx)
+			if anchor.Before(currentFrom) || anchor.After(currentTo) {
+				continue
+			}
+			if tx.Status != "" && tx.Status != "COMPLETED" {
+				continue
+			}
+
 			if tx.Type == "INCOME" {
 				comparison.Income = comparison.Income.Add(tx.Amount)
 			} else if tx.Type == "EXPENSE" {
@@ -241,6 +257,14 @@ func (s *ReportService) GetByCategoryReport(ctx context.Context, tenantID uuid.U
 	categoryAmounts := make(map[string]*models.CategorySummary)
 
 	for _, tx := range transactions {
+		anchor := reportAnchorTime(tx)
+		if anchor.Before(from) || anchor.After(to) {
+			continue
+		}
+		if tx.Status != "" && tx.Status != "COMPLETED" {
+			continue
+		}
+
 		if categoryType != "" && tx.Type != categoryType {
 			continue
 		}
@@ -299,4 +323,11 @@ func parsePeriod(period string) (from, to time.Time, err error) {
 	to = from.AddDate(0, 1, 0).Add(-time.Second)
 
 	return from, to, nil
+}
+
+func reportAnchorTime(tx *client.TransactionInfo) time.Time {
+	if !tx.OccurredAt.IsZero() {
+		return tx.OccurredAt
+	}
+	return tx.CreatedAt
 }

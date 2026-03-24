@@ -20,6 +20,9 @@ service JournalService {
     // PostJournalEntry posts a draft journal entry
     rpc PostJournalEntry(PostJournalEntryRequest) returns (PostJournalEntryResponse);
 
+    // PostTransactionEffect derives and posts accounting impact for a transaction completion.
+    rpc PostTransactionEffect(PostTransactionEffectRequest) returns (PostTransactionEffectResponse);
+
     // GetTrialBalance returns the trial balance for a tenant
     rpc GetTrialBalance(GetTrialBalanceRequest) returns (GetTrialBalanceResponse);
 }
@@ -99,6 +102,29 @@ message PostJournalEntryRequest {
 message PostJournalEntryResponse {
     JournalEntryProto entry = 1;
     string error_message = 2;
+}
+
+message TransactionEffectLegProto {
+    string from_party_type = 1;
+    string to_party_type = 2;
+    string direction = 3;
+    string amount = 4;
+}
+
+message PostTransactionEffectRequest {
+    string tenant_id = 1;
+    string transaction_id = 2;
+    string transaction_type = 3;
+    google.protobuf.Timestamp occurred_at = 4;
+    string description = 5;
+    string currency = 6;
+    repeated TransactionEffectLegProto legs = 7;
+}
+
+message PostTransactionEffectResponse {
+    JournalEntryProto entry = 1;
+    bool skipped = 2;
+    string error_message = 3;
 }
 
 message GetTrialBalanceRequest {

@@ -17,12 +17,12 @@ import (
 
 var testConfig = &config.Config{
 	ClickHouse: config.ClickHouseConfig{
-		Host:        "localhost",
-		Port:        9000,
-		Database:    "journal_service",
-		Username:    "default",
-		Password:    "test",
-		DialTimeout: 10 * time.Second,
+		Host:         "localhost",
+		Port:         9000,
+		Database:     "journal_service",
+		Username:     "default",
+		Password:     "test",
+		DialTimeout:  10 * time.Second,
 		MaxOpenConns: 10,
 	},
 }
@@ -63,7 +63,7 @@ func setupTestDB(t *testing.T) (*repository.ClickHouseRepo, func()) {
 
 	// Create journal_lines table
 	linesTable := fmt.Sprintf("CREATE TABLE IF NOT EXISTS `%s`.`journal_lines` ("+
-		"id String, entry_id String, account_id String, direction String, "+
+		"id String, entry_id String, tenant_id String, account_id String, direction String, "+
 		"amount String, currency String, created_at DateTime64(3)"+
 		") ENGINE = ReplacingMergeTree() ORDER BY (entry_id, id)", dbName)
 	err = repo.Exec(ctx, linesTable)
@@ -107,11 +107,11 @@ func TestAccountRepository_Create(t *testing.T) {
 
 	t.Run("creates multiple accounts", func(t *testing.T) {
 		acc1 := &models.Account{
-			Code:     "1002", Name: "Bank", Type: models.AccountTypeAsset,
+			Code: "1002", Name: "Bank", Type: models.AccountTypeAsset,
 			Currency: "USD", Balance: decimal.NewFromInt(1000), Status: models.AccountStatusActive,
 		}
 		acc2 := &models.Account{
-			Code:     "4001", Name: "Revenue", Type: models.AccountTypeIncome,
+			Code: "4001", Name: "Revenue", Type: models.AccountTypeIncome,
 			Currency: "USD", Balance: decimal.NewFromInt(0), Status: models.AccountStatusActive,
 		}
 

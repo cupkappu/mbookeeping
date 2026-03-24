@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,11 +19,23 @@ var (
 	ErrTransactionNotFound = errors.New("transaction not found")
 	ErrInvalidTransaction  = errors.New("invalid transaction")
 	ErrInsufficientBalance = errors.New("insufficient balance")
+	ErrJournalUnavailable  = errors.New("journal integration unavailable")
+)
+
+const (
+	metadataSourceAccountIDKey      = "source_account_id"
+	metadataDestinationAccountIDKey = "destination_account_id"
+	metadataFromAccountIDKey        = "from_account_id"
+	metadataToAccountIDKey          = "to_account_id"
+	metadataSourceAmountKey         = "source_amount"
+	metadataSourceCurrencyKey       = "source_currency"
+	metadataDestinationAmountKey    = "destination_amount"
+	metadataDestinationCurrencyKey  = "destination_currency"
 )
 
 // JournalClient defines the interface for calling journal service
 type JournalClient interface {
-	CreateJournalEntry(ctx context.Context, tenantID string, entry *models.JournalEntryInput) error
+	PostTransactionEffect(ctx context.Context, tenantID string, effect *models.TransactionEffectInput) (*models.TransactionEffectResult, error)
 }
 
 // RateClient defines the interface for calling rate service
@@ -32,10 +46,10 @@ type RateClient interface {
 
 // TransactionService handles transaction business logic
 type TransactionService struct {
-	txRepo      repository.TransactionRepositoryInterface
-	journalSvc  JournalClient
-	rateSvc     RateClient
-	logger      *zap.Logger
+	txRepo     repository.TransactionRepositoryInterface
+	journalSvc JournalClient
+	rateSvc    RateClient
+	logger     *zap.Logger
 }
 
 // NewTransactionService creates a new transaction service
@@ -55,50 +69,86 @@ func NewTransactionService(
 
 // CreateTransactionInput represents input for creating a transaction
 type CreateTransactionInput struct {
-	Type        models.TransactionType
-	Description string
-	Currency    string
-	Legs        []CreateLegInput
-	Metadata    *string
+	Type                 models.TransactionType
+	Description          string
+	Currency             string
+	Legs                 []CreateLegInput
+	CategoryID           *uuid.UUID
+	Metadata             *string
+	OccurredAt           *time.Time
+	SourceAccountID      *string
+	DestinationAccountID *string
 }
 
 // CreateLegInput represents input for creating a leg
 type CreateLegInput struct {
-	FromPartyType  models.PartyType
+	FromPartyType   models.PartyType
 	FromPartyUserID *uuid.UUID
 	FromPartyName   string
-	ToPartyType    models.PartyType
+	ToPartyType     models.PartyType
 	ToPartyUserID   *uuid.UUID
 	ToPartyName     string
-	Amount         decimal.Decimal
-	Direction      models.Direction
+	Amount          decimal.Decimal
+	Direction       models.Direction
 }
 
 // Create creates a new transaction
 func (s *TransactionService) Create(ctx context.Context, tenantID, userID uuid.UUID, input CreateTransactionInput) (*models.Transaction, error) {
+	if input.SourceAccountID == nil {
+		if sourceFromMetadata := extractFirstMetadataValue(input.Metadata, metadataSourceAccountIDKey, metadataFromAccountIDKey); sourceFromMetadata != "" {
+			input.SourceAccountID = &sourceFromMetadata
+		}
+	}
+	if input.DestinationAccountID == nil {
+		if destinationFromMetadata := extractFirstMetadataValue(input.Metadata, metadataDestinationAccountIDKey, metadataToAccountIDKey); destinationFromMetadata != "" {
+			input.DestinationAccountID = &destinationFromMetadata
+		}
+	}
+	input.SourceAccountID = normalizeOptionalStringPtr(input.SourceAccountID)
+	input.DestinationAccountID = normalizeOptionalStringPtr(input.DestinationAccountID)
+
 	// Validate input
 	if err := s.validateCreateInput(input); err != nil {
 		return nil, err
 	}
 
-	// Calculate total amount
-	totalAmount := decimal.Zero
-	for _, leg := range input.Legs {
-		totalAmount = totalAmount.Add(leg.Amount)
+	metadata := input.Metadata
+	metadataUpdates := map[string]string{}
+	if input.SourceAccountID != nil {
+		metadataUpdates[metadataSourceAccountIDKey] = *input.SourceAccountID
+		metadataUpdates[metadataFromAccountIDKey] = *input.SourceAccountID
+	}
+	if input.DestinationAccountID != nil {
+		metadataUpdates[metadataDestinationAccountIDKey] = *input.DestinationAccountID
+		metadataUpdates[metadataToAccountIDKey] = *input.DestinationAccountID
+	}
+	if len(metadataUpdates) > 0 {
+		mergedMetadata, err := mergeMetadata(metadata, metadataUpdates)
+		if err != nil {
+			return nil, err
+		}
+		metadata = mergedMetadata
 	}
 
-	now := time.Now()
+	now := time.Now().UTC()
+	if input.OccurredAt != nil && !input.OccurredAt.IsZero() {
+		now = input.OccurredAt.UTC()
+	}
 	tx := &models.Transaction{
-		ID:          uuid.New(),
-		TenantID:    tenantID,
-		UserID:      userID,
-		Type:        input.Type,
-		Description: input.Description,
-		Status:      models.TransactionStatusPending,
-		Metadata:    input.Metadata,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		Legs:        make([]*models.Leg, len(input.Legs)),
+		ID:                   uuid.New(),
+		TenantID:             tenantID,
+		UserID:               userID,
+		Type:                 input.Type,
+		Description:          input.Description,
+		Status:               models.TransactionStatusPending,
+		CategoryID:           input.CategoryID,
+		SourceAccountID:      input.SourceAccountID,
+		DestinationAccountID: input.DestinationAccountID,
+		Metadata:             metadata,
+		OccurredAt:           now,
+		CreatedAt:            now,
+		UpdatedAt:            now,
+		Legs:                 make([]*models.Leg, len(input.Legs)),
 	}
 
 	for i, legInput := range input.Legs {
@@ -106,9 +156,9 @@ func (s *TransactionService) Create(ctx context.Context, tenantID, userID uuid.U
 			ID:            uuid.New(),
 			TransactionID: tx.ID,
 			FromParty: models.Party{
-				Type:    legInput.FromPartyType,
-				UserID:  legInput.FromPartyUserID,
-				Name:    legInput.FromPartyName,
+				Type:   legInput.FromPartyType,
+				UserID: legInput.FromPartyUserID,
+				Name:   legInput.FromPartyName,
 			},
 			ToParty: models.Party{
 				Type:   legInput.ToPartyType,
@@ -129,18 +179,8 @@ func (s *TransactionService) Create(ctx context.Context, tenantID, userID uuid.U
 		return nil, fmt.Errorf("failed to create transaction: %w", err)
 	}
 
-	// For EXPENSE, INCOME, and AA_SPLIT, create journal entry
-	if input.Type == models.TransactionTypeExpense || input.Type == models.TransactionTypeIncome || input.Type == models.TransactionTypeAASplit {
-		journalEntry, err := s.buildJournalEntry(tx, input.Currency)
-		if err != nil {
-			s.logger.Error("failed to build journal entry", zap.Error(err))
-			// Don't fail the transaction, just log
-		} else if s.journalSvc != nil {
-			if err := s.journalSvc.CreateJournalEntry(ctx, tenantID.String(), journalEntry); err != nil {
-				s.logger.Error("failed to create journal entry", zap.Error(err))
-				// Don't fail the transaction, just log
-			}
-		}
+	if input.Type == models.TransactionTypeTransfer {
+		return s.Complete(ctx, tenantID, tx.ID)
 	}
 
 	return tx, nil
@@ -161,6 +201,27 @@ func (s *TransactionService) validateCreateInput(input CreateTransactionInput) e
 	} else {
 		if len(input.Legs) < 2 {
 			return fmt.Errorf("%w: at least 2 legs required", ErrInvalidTransaction)
+		}
+	}
+
+	switch input.Type {
+	case models.TransactionTypeExpense:
+		if input.SourceAccountID == nil {
+			return fmt.Errorf("%w: source_account_id is required for expense", ErrInvalidTransaction)
+		}
+	case models.TransactionTypeIncome:
+		if input.DestinationAccountID == nil {
+			return fmt.Errorf("%w: destination_account_id is required for income", ErrInvalidTransaction)
+		}
+	case models.TransactionTypeTransfer:
+		if input.SourceAccountID == nil {
+			return fmt.Errorf("%w: source_account_id is required for transfer", ErrInvalidTransaction)
+		}
+		if input.DestinationAccountID == nil {
+			return fmt.Errorf("%w: destination_account_id is required for transfer", ErrInvalidTransaction)
+		}
+		if *input.SourceAccountID == *input.DestinationAccountID {
+			return fmt.Errorf("%w: source_account_id and destination_account_id must differ for transfer", ErrInvalidTransaction)
 		}
 	}
 
@@ -204,15 +265,41 @@ func (s *TransactionService) Complete(ctx context.Context, tenantID, id uuid.UUI
 	}
 
 	if tx.Status != models.TransactionStatusPending {
+		if tx.Type == models.TransactionTypeTransfer && tx.Status == models.TransactionStatusCompleted {
+			return tx, nil
+		}
 		return nil, fmt.Errorf("%w: transaction is not pending", ErrInvalidTransaction)
 	}
 
-	// Update status
-	if err := s.txRepo.UpdateStatus(ctx, id, models.TransactionStatusCompleted); err != nil {
+	if requiresJournalSync(tx.Type) {
+		if s.journalSvc == nil {
+			return nil, ErrJournalUnavailable
+		}
+
+		effect := buildTransactionEffect(tx)
+		result, err := s.journalSvc.PostTransactionEffect(ctx, tenantID.String(), effect)
+		if err != nil {
+			return nil, err
+		}
+		if result != nil && result.EntryID != "" {
+			metadata, err := mergeMetadata(tx.Metadata, map[string]string{"journal_entry_id": result.EntryID})
+			if err != nil {
+				return nil, err
+			}
+			tx.Metadata = metadata
+			entryID := result.EntryID
+			tx.JournalEntryID = &entryID
+		}
+	}
+
+	completedAt := time.Now().UTC()
+	if err := s.txRepo.UpdateCompletion(ctx, id, completedAt, tx.JournalEntryID, tx.Metadata); err != nil {
 		return nil, err
 	}
 
 	tx.Status = models.TransactionStatusCompleted
+	tx.CompletedAt = &completedAt
+	tx.UpdatedAt = completedAt
 	return tx, nil
 }
 
@@ -233,6 +320,7 @@ func (s *TransactionService) Cancel(ctx context.Context, tenantID, id uuid.UUID)
 	}
 
 	tx.Status = models.TransactionStatusCancelled
+	tx.UpdatedAt = time.Now().UTC()
 	return tx, nil
 }
 
@@ -241,134 +329,224 @@ func (s *TransactionService) GetBalance(ctx context.Context, tenantID, userID uu
 	return s.txRepo.GetBalanceByUser(ctx, tenantID, userID)
 }
 
-// buildJournalEntry converts a transaction to a journal entry
-func (s *TransactionService) buildJournalEntry(tx *models.Transaction, currency string) (*models.JournalEntryInput, error) {
-	lines := make([]models.JournalLineInput, 0, len(tx.Legs))
-
-	for _, leg := range tx.Legs {
-		// Determine account type and direction
-		accountType, direction := s.mapLegToAccount(leg)
-
-		lines = append(lines, models.JournalLineInput{
-			AccountID: string(accountType), // This should be replaced with actual account ID
-			Direction: direction,
-			Amount:    leg.Amount,
-			Currency:  currency,
-		})
+func requiresJournalSync(txType models.TransactionType) bool {
+	switch txType {
+	case models.TransactionTypeExpense,
+		models.TransactionTypeIncome,
+		models.TransactionTypeTransfer,
+		models.TransactionTypeAASplit,
+		models.TransactionTypeRepayment:
+		return true
+	default:
+		return false
 	}
-
-	return &models.JournalEntryInput{
-		Date:        tx.CreatedAt,
-		Description: tx.Description,
-		Lines:       lines,
-	}, nil
 }
 
-// mapLegToAccount maps a leg to journal account and direction
-func (s *TransactionService) mapLegToAccount(leg *models.Leg) (models.AccountType, string) {
-	switch leg.Direction {
-	case models.DirectionExpense:
-		return models.AccountTypeExpense, "DEBIT"
-	case models.DirectionIncome:
-		return models.AccountTypeIncome, "CREDIT"
-	case models.DirectionReceivable:
-		return models.AccountTypeAsset, "DEBIT"
-	case models.DirectionPayable:
-		return models.AccountTypeLiability, "CREDIT"
-	case models.DirectionWaive:
-		return models.AccountTypeExpense, "DEBIT"
-	default:
-		return models.AccountTypeAsset, "DEBIT"
+func mergeMetadata(existing *string, updates map[string]string) (*string, error) {
+	payload := map[string]string{}
+	if existing != nil && *existing != "" {
+		if err := json.Unmarshal([]byte(*existing), &payload); err != nil {
+			payload["raw_metadata"] = *existing
+		}
 	}
+
+	for key, value := range updates {
+		if value == "" {
+			delete(payload, key)
+			continue
+		}
+		payload[key] = value
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode transaction metadata: %w", err)
+	}
+
+	value := string(raw)
+	return &value, nil
+}
+
+func buildTransactionEffect(tx *models.Transaction) *models.TransactionEffectInput {
+	legs := make([]models.TransactionEffectLegInput, len(tx.Legs))
+	for i, leg := range tx.Legs {
+		legs[i] = models.TransactionEffectLegInput{
+			FromPartyType: string(leg.FromParty.Type),
+			ToPartyType:   string(leg.ToParty.Type),
+			Direction:     string(leg.Direction),
+			Amount:        leg.Amount,
+		}
+	}
+
+	effectCurrency := transactionCurrency(tx)
+	if override := settlementCurrencyOverride(tx); override != "" {
+		effectCurrency = override
+	}
+
+	if amountOverride := settlementAmountOverride(tx); amountOverride != nil && len(legs) > 0 {
+		legs[0].Amount = *amountOverride
+	}
+
+	destinationAmount, destinationCurrency := transferDestinationOverride(tx)
+
+	return &models.TransactionEffectInput{
+		TransactionID:        tx.ID.String(),
+		TransactionType:      string(tx.Type),
+		Description:          tx.Description,
+		Currency:             effectCurrency,
+		OccurredAt:           transactionOccurredAt(tx),
+		SourceAccountID:      transactionAccountValue(tx.SourceAccountID, tx.Metadata, metadataSourceAccountIDKey, metadataFromAccountIDKey),
+		DestinationAccountID: transactionAccountValue(tx.DestinationAccountID, tx.Metadata, metadataDestinationAccountIDKey, metadataToAccountIDKey),
+		DestinationAmount:    destinationAmount,
+		DestinationCurrency:  destinationCurrency,
+		Legs:                 legs,
+	}
+}
+
+func transactionCurrency(tx *models.Transaction) string {
+	if len(tx.Legs) == 0 {
+		return ""
+	}
+	return tx.Legs[0].Currency
+}
+
+func settlementAmountOverride(tx *models.Transaction) *decimal.Decimal {
+	switch tx.Type {
+	case models.TransactionTypeExpense:
+		return extractMetadataDecimal(tx.Metadata, metadataSourceAmountKey)
+	case models.TransactionTypeIncome:
+		return extractMetadataDecimal(tx.Metadata, metadataDestinationAmountKey)
+	default:
+		return nil
+	}
+}
+
+func settlementCurrencyOverride(tx *models.Transaction) string {
+	switch tx.Type {
+	case models.TransactionTypeExpense:
+		return extractMetadataValue(tx.Metadata, metadataSourceCurrencyKey)
+	case models.TransactionTypeIncome:
+		return extractMetadataValue(tx.Metadata, metadataDestinationCurrencyKey)
+	default:
+		return ""
+	}
+}
+
+func transferDestinationOverride(tx *models.Transaction) (*decimal.Decimal, string) {
+	if tx.Type != models.TransactionTypeTransfer {
+		return nil, ""
+	}
+
+	amount := extractMetadataDecimal(tx.Metadata, metadataDestinationAmountKey)
+	currency := extractMetadataValue(tx.Metadata, metadataDestinationCurrencyKey)
+	if amount == nil && currency == "" {
+		return nil, ""
+	}
+	return amount, currency
+}
+
+func transactionOccurredAt(tx *models.Transaction) time.Time {
+	if tx.OccurredAt.IsZero() {
+		return tx.CreatedAt
+	}
+	return tx.OccurredAt
 }
 
 // CreateExpenseInput represents input for creating an expense transaction
 type CreateExpenseInput struct {
-	Description  string
-	Amount       decimal.Decimal
-	Currency     string
-	FromUserID   uuid.UUID
-	ToExternal   string // External entity name
+	Description     string
+	Amount          decimal.Decimal
+	Currency        string
+	FromUserID      uuid.UUID
+	ToExternal      string // External entity name
+	SourceAccountID string
 }
 
 // CreateExpense creates an expense transaction
 func (s *TransactionService) CreateExpense(ctx context.Context, tenantID, userID uuid.UUID, input CreateExpenseInput) (*models.Transaction, error) {
 	legs := []CreateLegInput{
 		{
-			FromPartyType:  models.PartyTypeUser,
+			FromPartyType:   models.PartyTypeUser,
 			FromPartyUserID: &userID,
-			ToPartyType:    models.PartyTypeExternal,
-			ToPartyName:    input.ToExternal,
-			Amount:         input.Amount,
-			Direction:      models.DirectionExpense,
+			ToPartyType:     models.PartyTypeExternal,
+			ToPartyName:     input.ToExternal,
+			Amount:          input.Amount,
+			Direction:       models.DirectionExpense,
 		},
 	}
 
 	return s.Create(ctx, tenantID, userID, CreateTransactionInput{
-		Type:        models.TransactionTypeExpense,
-		Description: input.Description,
-		Currency:    input.Currency,
-		Legs:        legs,
+		Type:            models.TransactionTypeExpense,
+		Description:     input.Description,
+		Currency:        input.Currency,
+		Legs:            legs,
+		SourceAccountID: normalizeOptionalStringPtr(stringPtr(input.SourceAccountID)),
 	})
 }
 
 // CreateIncomeInput represents input for creating an income transaction
 type CreateIncomeInput struct {
-	Description string
-	Amount      decimal.Decimal
-	Currency    string
-	ToUserID    uuid.UUID
-	FromExternal string // External entity name
+	Description          string
+	Amount               decimal.Decimal
+	Currency             string
+	ToUserID             uuid.UUID
+	FromExternal         string // External entity name
+	DestinationAccountID string
 }
 
 // CreateIncome creates an income transaction
 func (s *TransactionService) CreateIncome(ctx context.Context, tenantID, userID uuid.UUID, input CreateIncomeInput) (*models.Transaction, error) {
 	legs := []CreateLegInput{
 		{
-			FromPartyType:   models.PartyTypeExternal,
-			FromPartyName:   input.FromExternal,
-			ToPartyType:     models.PartyTypeUser,
-			ToPartyUserID:   &userID,
-			Amount:          input.Amount,
-			Direction:       models.DirectionIncome,
+			FromPartyType: models.PartyTypeExternal,
+			FromPartyName: input.FromExternal,
+			ToPartyType:   models.PartyTypeUser,
+			ToPartyUserID: &userID,
+			Amount:        input.Amount,
+			Direction:     models.DirectionIncome,
 		},
 	}
 
 	return s.Create(ctx, tenantID, userID, CreateTransactionInput{
-		Type:        models.TransactionTypeIncome,
-		Description: input.Description,
-		Currency:    input.Currency,
-		Legs:        legs,
+		Type:                 models.TransactionTypeIncome,
+		Description:          input.Description,
+		Currency:             input.Currency,
+		Legs:                 legs,
+		DestinationAccountID: normalizeOptionalStringPtr(stringPtr(input.DestinationAccountID)),
 	})
 }
 
 // CreateTransferInput represents input for creating a transfer transaction
 type CreateTransferInput struct {
-	Description string
-	Amount      decimal.Decimal
-	Currency    string
-	FromUserID  uuid.UUID
-	ToUserID    uuid.UUID
+	Description          string
+	Amount               decimal.Decimal
+	Currency             string
+	FromUserID           uuid.UUID
+	ToUserID             uuid.UUID
+	SourceAccountID      string
+	DestinationAccountID string
 }
 
 // CreateTransfer creates a transfer transaction between users
 func (s *TransactionService) CreateTransfer(ctx context.Context, tenantID, userID uuid.UUID, input CreateTransferInput) (*models.Transaction, error) {
 	legs := []CreateLegInput{
 		{
-			FromPartyType:  models.PartyTypeUser,
+			FromPartyType:   models.PartyTypeUser,
 			FromPartyUserID: &input.FromUserID,
-			ToPartyType:    models.PartyTypeUser,
+			ToPartyType:     models.PartyTypeUser,
 			ToPartyUserID:   &input.ToUserID,
-			Amount:         input.Amount,
-			Direction:      models.DirectionExpense,
+			Amount:          input.Amount,
+			Direction:       models.DirectionExpense,
 		},
 	}
 
 	return s.Create(ctx, tenantID, userID, CreateTransactionInput{
-		Type:        models.TransactionTypeTransfer,
-		Description: input.Description,
-		Currency:    input.Currency,
-		Legs:        legs,
+		Type:                 models.TransactionTypeTransfer,
+		Description:          input.Description,
+		Currency:             input.Currency,
+		Legs:                 legs,
+		SourceAccountID:      normalizeOptionalStringPtr(stringPtr(input.SourceAccountID)),
+		DestinationAccountID: normalizeOptionalStringPtr(stringPtr(input.DestinationAccountID)),
 	})
 }
 
@@ -378,7 +556,7 @@ type CreateAASplitInput struct {
 	TotalAmount decimal.Decimal
 	Currency    string
 	PayerUserID uuid.UUID
-	SplitUsers  []uuid.UUID // Users to split with (excluding payer)
+	SplitUsers  []uuid.UUID     // Users to split with (excluding payer)
 	SplitAmount decimal.Decimal // Amount each user owes
 }
 
@@ -388,12 +566,12 @@ func (s *TransactionService) CreateAASplit(ctx context.Context, tenantID, userID
 
 	// Payer pays the total amount to external
 	legs = append(legs, CreateLegInput{
-		FromPartyType:  models.PartyTypeUser,
+		FromPartyType:   models.PartyTypeUser,
 		FromPartyUserID: &input.PayerUserID,
-		ToPartyType:    models.PartyTypeExternal,
-		ToPartyName:    "External",
-		Amount:         input.TotalAmount,
-		Direction:      models.DirectionExpense,
+		ToPartyType:     models.PartyTypeExternal,
+		ToPartyName:     "External",
+		Amount:          input.TotalAmount,
+		Direction:       models.DirectionExpense,
 	})
 
 	// Each split user owes the payer
@@ -418,12 +596,12 @@ func (s *TransactionService) CreateAASplit(ctx context.Context, tenantID, userID
 
 // CreateRepaymentInput represents input for creating a repayment transaction
 type CreateRepaymentInput struct {
-	Description   string
-	Amount        decimal.Decimal
-	Currency      string
-	FromUserID    uuid.UUID
-	ToUserID      uuid.UUID
-	WaiveAmount   decimal.Decimal // Amount to waive (optional, for partial repayment)
+	Description string
+	Amount      decimal.Decimal
+	Currency    string
+	FromUserID  uuid.UUID
+	ToUserID    uuid.UUID
+	WaiveAmount decimal.Decimal // Amount to waive (optional, for partial repayment)
 }
 
 // CreateRepayment creates a repayment transaction
@@ -458,4 +636,62 @@ func (s *TransactionService) CreateRepayment(ctx context.Context, tenantID, user
 		Currency:    input.Currency,
 		Legs:        legs,
 	})
+}
+
+func extractMetadataValue(metadata *string, key string) string {
+	if metadata == nil || strings.TrimSpace(*metadata) == "" {
+		return ""
+	}
+
+	payload := map[string]string{}
+	if err := json.Unmarshal([]byte(*metadata), &payload); err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(payload[key])
+}
+
+func extractMetadataDecimal(metadata *string, key string) *decimal.Decimal {
+	raw := extractMetadataValue(metadata, key)
+	if raw == "" {
+		return nil
+	}
+
+	value, err := decimal.NewFromString(raw)
+	if err != nil {
+		return nil
+	}
+
+	return &value
+}
+
+func extractFirstMetadataValue(metadata *string, keys ...string) string {
+	for _, key := range keys {
+		if value := extractMetadataValue(metadata, key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func transactionAccountValue(primary *string, metadata *string, keys ...string) string {
+	if primary != nil && strings.TrimSpace(*primary) != "" {
+		return strings.TrimSpace(*primary)
+	}
+	return extractFirstMetadataValue(metadata, keys...)
+}
+
+func normalizeOptionalStringPtr(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+func stringPtr(value string) *string {
+	return &value
 }

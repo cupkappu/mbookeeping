@@ -22,6 +22,7 @@ func NewJournalEntryService(entryRepo repository.JournalEntryRepositoryInterface
 }
 
 type CreateJournalEntryInput struct {
+	ID          string
 	Date        time.Time
 	Description *string
 	Lines       []CreateJournalLineInput
@@ -96,6 +97,7 @@ func (s *JournalEntryService) Create(ctx context.Context, tenantID string, input
 	}
 
 	entry := &models.JournalEntry{
+		ID:          input.ID,
 		Date:        input.Date,
 		Description: stringPtrToStr(input.Description),
 		Status:      models.EntryStatusDraft,
@@ -134,7 +136,40 @@ func (s *JournalEntryService) List(ctx context.Context, tenantID string, filter 
 	if taRepo, ok := s.entryRepo.(repository.TenantAwareRepository); ok {
 		taRepo.SetTenantID(tenantID)
 	}
-	return s.entryRepo.List(ctx, filter)
+	entries, err := s.entryRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	filtered := make([]*models.JournalEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry == nil {
+			continue
+		}
+
+		lines, err := s.entryRepo.GetLinesByEntryID(ctx, entry.ID)
+		if err != nil {
+			return nil, err
+		}
+		entry.Lines = lines
+
+		if filter.AccountID != "" {
+			matched := false
+			for _, line := range lines {
+				if line != nil && line.AccountID == filter.AccountID {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+
+		filtered = append(filtered, entry)
+	}
+
+	return filtered, nil
 }
 
 func (s *JournalEntryService) Post(ctx context.Context, tenantID string, id string) (*models.JournalEntry, error) {
@@ -228,24 +263,50 @@ func (s *JournalEntryService) GetTrialBalance(ctx context.Context, tenantID stri
 		return nil, err
 	}
 
-	// Calculate balance for each account
-	trialBalance := make([]*TrialBalanceItem, 0, len(accounts))
+	type trialBalanceAccumulator struct {
+		account *models.Account
+		drTotal decimal.Decimal
+		crTotal decimal.Decimal
+	}
+
+	entryCache := make(map[string]*models.JournalEntry)
+	accumulators := make(map[string]*trialBalanceAccumulator, len(accounts))
+	order := make([]string, 0, len(accounts))
 
 	for _, acc := range accounts {
+		if acc == nil {
+			continue
+		}
+
 		// Get all journal lines for this account
 		lines, err := s.entryRepo.GetLinesByAccountID(ctx, acc.ID)
 		if err != nil {
 			return nil, err
 		}
 
-		var drTotal, crTotal decimal.Decimal
+		key := accountMergeKey(acc.Code, acc.Currency, acc.Type)
+		accumulator, ok := accumulators[key]
+		if !ok {
+			accumulator = &trialBalanceAccumulator{account: cloneAccount(acc)}
+			accumulators[key] = accumulator
+			order = append(order, key)
+		} else if preferAccountRecord(accumulator.account, acc) {
+			accumulator.account = cloneAccount(acc)
+		}
 
 		for _, line := range lines {
 			// Filter by date if specified
 			if !date.IsZero() {
-				entry, err := s.entryRepo.GetByID(ctx, line.EntryID)
-				if err != nil {
-					return nil, err
+				entry, ok := entryCache[line.EntryID]
+				if !ok {
+					entry, err = s.entryRepo.GetByID(ctx, line.EntryID)
+					if err != nil {
+						return nil, err
+					}
+					if entry == nil {
+						return nil, ErrEntryNotFound
+					}
+					entryCache[line.EntryID] = entry
 				}
 				if entry.Date.After(date) {
 					continue
@@ -253,27 +314,31 @@ func (s *JournalEntryService) GetTrialBalance(ctx context.Context, tenantID stri
 			}
 
 			if line.Direction == models.LineDirectionDebit {
-				drTotal = drTotal.Add(line.Amount)
+				accumulator.drTotal = accumulator.drTotal.Add(line.Amount)
 			} else {
-				crTotal = crTotal.Add(line.Amount)
+				accumulator.crTotal = accumulator.crTotal.Add(line.Amount)
 			}
 		}
+	}
 
-		// Only include accounts with activity
-		if drTotal.IsZero() && crTotal.IsZero() {
+	trialBalance := make([]*TrialBalanceItem, 0, len(order))
+	for _, key := range order {
+		accumulator := accumulators[key]
+		if accumulator == nil || accumulator.account == nil {
+			continue
+		}
+		if accumulator.drTotal.IsZero() && accumulator.crTotal.IsZero() {
 			continue
 		}
 
-		netBalance := drTotal.Sub(crTotal)
-
 		trialBalance = append(trialBalance, &TrialBalanceItem{
-			AccountID:   acc.ID,
-			AccountCode: acc.Code,
-			AccountName: acc.Name,
-			AccountType: acc.Type,
-			DrBalance:   drTotal,
-			CrBalance:   crTotal,
-			NetBalance:  netBalance,
+			AccountID:   accumulator.account.ID,
+			AccountCode: accumulator.account.Code,
+			AccountName: accumulator.account.Name,
+			AccountType: accumulator.account.Type,
+			DrBalance:   accumulator.drTotal,
+			CrBalance:   accumulator.crTotal,
+			NetBalance:  accumulator.drTotal.Sub(accumulator.crTotal),
 		})
 	}
 

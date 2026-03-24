@@ -55,11 +55,11 @@ func main() {
 
 	// Initialize Redis cache
 	redisCache, err := cache.NewRedisCache(cache.Config{
-		Addr:      cfg.Redis.Addr,
-		Password:  cfg.Redis.Password,
-		DB:        cfg.Redis.DB,
-		PoolSize:  cfg.Redis.PoolSize,
-		Prefix:    "rate_service",
+		Addr:       cfg.Redis.Addr,
+		Password:   cfg.Redis.Password,
+		DB:         cfg.Redis.DB,
+		PoolSize:   cfg.Redis.PoolSize,
+		Prefix:     "rate_service",
 		DefaultTTL: 5 * time.Minute,
 	}, logger)
 	if err != nil {
@@ -161,18 +161,19 @@ func registerProviders(svc *service.RateService, providerConfigs []configs.Provi
 	for _, pc := range providerConfigs {
 		var p provider.Provider
 		var err error
+		providerConfig := mergeProviderConfig(pc.Config, pc.Currencies)
 
 		switch pc.Type {
 		case "static":
-			p, err = provider.NewStaticProviderFromConfig(pc.Name, pc.Config)
+			p, err = provider.NewStaticProviderFromConfig(pc.Name, providerConfig)
 		case "exchange":
-			p, err = provider.NewExchangeProviderFromConfig(pc.Name, pc.Config)
+			p, err = provider.NewExchangeProviderFromConfig(pc.Name, providerConfig)
 		case "frankfurter":
-			p, err = provider.NewFrankfurterProviderFromConfig(pc.Name, pc.Config)
+			p, err = provider.NewFrankfurterProviderFromConfig(pc.Name, providerConfig)
 		case "cryptocompare":
-			p, err = provider.NewCryptoCompareProviderFromConfig(pc.Name, pc.Config)
+			p, err = provider.NewCryptoCompareProviderFromConfig(pc.Name, providerConfig)
 		case "aggregator":
-			p, err = provider.NewAggregatorProviderFromConfig(pc.Name, pc.Config)
+			p, err = provider.NewAggregatorProviderFromConfig(pc.Name, providerConfig)
 		default:
 			logger.Warn("Unknown provider type, skipping", zap.String("type", pc.Type))
 			continue
@@ -187,4 +188,21 @@ func registerProviders(svc *service.RateService, providerConfigs []configs.Provi
 	}
 
 	return nil
+}
+
+func mergeProviderConfig(config map[string]interface{}, currencies []string) map[string]interface{} {
+	merged := make(map[string]interface{}, len(config)+1)
+	for k, v := range config {
+		merged[k] = v
+	}
+
+	if len(currencies) > 0 {
+		values := make([]interface{}, len(currencies))
+		for i, c := range currencies {
+			values[i] = c
+		}
+		merged["currencies"] = values
+	}
+
+	return merged
 }

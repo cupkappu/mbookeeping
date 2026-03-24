@@ -46,6 +46,8 @@ func InitDB(db *sql.DB) error {
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE,
 			email VARCHAR(255) NOT NULL UNIQUE,
+			name VARCHAR(255) NOT NULL DEFAULT '',
+			preferred_currency VARCHAR(3) NOT NULL DEFAULT 'HKD',
 			password_hash VARCHAR(255) NOT NULL,
 			status VARCHAR(50) DEFAULT 'ACTIVE',
 			created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),

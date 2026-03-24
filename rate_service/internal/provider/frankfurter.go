@@ -17,7 +17,7 @@ type FrankfurterProvider struct {
 	name       string
 	ttl        time.Duration
 	client     *http.Client
-	rateCache  map[string]float64
+	rateCache  map[string]timedRateCacheEntry
 	currencies map[string]bool
 	mu         sync.RWMutex
 }
@@ -28,7 +28,7 @@ func NewFrankfurterProvider(name string, ttl time.Duration) *FrankfurterProvider
 		name:       name,
 		ttl:        ttl,
 		client:     &http.Client{Timeout: 30 * time.Second},
-		rateCache:  make(map[string]float64),
+		rateCache:  make(map[string]timedRateCacheEntry),
 		currencies: nil,
 	}
 }
@@ -37,13 +37,13 @@ func NewFrankfurterProvider(name string, ttl time.Duration) *FrankfurterProvider
 func NewFrankfurterProviderWithCurrencies(name string, ttl time.Duration, currencies []string) *FrankfurterProvider {
 	currencySet := make(map[string]bool)
 	for _, c := range currencies {
-		currencySet[c] = true
+		currencySet[strings.ToUpper(c)] = true
 	}
 	return &FrankfurterProvider{
 		name:       name,
 		ttl:        ttl,
 		client:     &http.Client{Timeout: 30 * time.Second},
-		rateCache:  make(map[string]float64),
+		rateCache:  make(map[string]timedRateCacheEntry),
 		currencies: currencySet,
 	}
 }
@@ -63,6 +63,8 @@ func NewFrankfurterProviderFromConfig(name string, config map[string]interface{}
 				currencies = append(currencies, s)
 			}
 		}
+	} else if currList, ok := config["currencies"].([]string); ok {
+		currencies = append(currencies, currList...)
 	} else if currMap, ok := config["currencies"].(map[string]interface{}); ok {
 		for c := range currMap {
 			currencies = append(currencies, c)
@@ -80,7 +82,7 @@ func (p *FrankfurterProvider) Type() string       { return "frankfurter" }
 func (p *FrankfurterProvider) TTL() time.Duration { return p.ttl }
 
 func (p *FrankfurterProvider) SupportedPairs() [][2]string {
-	return [][2]string{
+	pairs := [][2]string{
 		{"EUR", "USD"}, {"EUR", "GBP"}, {"EUR", "JPY"},
 		{"EUR", "CHF"}, {"EUR", "CAD"}, {"EUR", "AUD"},
 		{"EUR", "CNY"}, {"EUR", "HKD"}, {"EUR", "SGD"},
@@ -88,10 +90,29 @@ func (p *FrankfurterProvider) SupportedPairs() [][2]string {
 		{"USD", "CNY"}, {"USD", "CHF"}, {"USD", "CAD"},
 		{"GBP", "EUR"}, {"GBP", "USD"}, {"GBP", "JPY"},
 	}
+
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	if p.currencies == nil {
+		return pairs
+	}
+
+	filtered := make([][2]string, 0, len(pairs))
+	for _, pair := range pairs {
+		if p.currencies[strings.ToUpper(pair[0])] && p.currencies[strings.ToUpper(pair[1])] {
+			filtered = append(filtered, pair)
+		}
+	}
+
+	return filtered
 }
 
 // GetRate fetches the exchange rate from frankfurter.app.
 func (p *FrankfurterProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
+	base = strings.ToUpper(base)
+	quote = strings.ToUpper(quote)
+
 	// Check currency whitelist
 	p.mu.RLock()
 	if p.currencies != nil {
@@ -106,17 +127,25 @@ func (p *FrankfurterProvider) GetRate(ctx context.Context, base, quote string) (
 	}
 
 	// Check cache first
-	if rate, ok := p.rateCache[base+"_"+quote]; ok {
+	cacheKey := base + "_" + quote
+	if cached, ok := p.rateCache[cacheKey]; ok {
+		if time.Now().Before(cached.ExpiresAt) {
+			p.mu.RUnlock()
+			return &Rate{
+				Base:      base,
+				Quote:     quote,
+				Value:     cached.Value,
+				Source:    p.name,
+				UpdatedAt: time.Now(),
+			}, nil
+		}
 		p.mu.RUnlock()
-		return &Rate{
-			Base:      base,
-			Quote:     quote,
-			Value:     rate,
-			Source:    p.name,
-			UpdatedAt: time.Now(),
-		}, nil
+		p.mu.Lock()
+		delete(p.rateCache, cacheKey)
+		p.mu.Unlock()
+	} else {
+		p.mu.RUnlock()
 	}
-	p.mu.RUnlock()
 
 	// Fetch from API
 	rate, err := p.fetchFromAPI(ctx, base, quote)
@@ -126,7 +155,10 @@ func (p *FrankfurterProvider) GetRate(ctx context.Context, base, quote string) (
 
 	// Update cache
 	p.mu.Lock()
-	p.rateCache[base+"_"+quote] = rate
+	p.rateCache[cacheKey] = timedRateCacheEntry{
+		Value:     rate,
+		ExpiresAt: time.Now().Add(p.ttl),
+	}
 	p.mu.Unlock()
 
 	return &Rate{

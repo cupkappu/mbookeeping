@@ -11,16 +11,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/go-chi/cors"
-	"github.com/mbookeeping/pkg/security"
+	journal_proto "github.com/mbookeeping/journal_service/api/proto/journal"
 	grpchandler "github.com/mbookeeping/journal_service/internal/api/grpchandler"
 	"github.com/mbookeeping/journal_service/internal/config"
 	"github.com/mbookeeping/journal_service/internal/graphql"
 	"github.com/mbookeeping/journal_service/internal/repository"
 	"github.com/mbookeeping/journal_service/internal/service"
-	journal_proto "github.com/mbookeeping/journal_service/api/proto/journal"
+	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -35,6 +35,9 @@ func main() {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
+	}
+	if cfg.Auth.JWTSecret == "" {
+		log.Fatalf("JWT_SECRET is required")
 	}
 
 	log.Printf("Starting server on %s:%d", cfg.App.Host, cfg.App.Port)
@@ -91,7 +94,7 @@ func main() {
 
 	// Start gRPC server
 	if cfg.App.GRPCPort > 0 {
-		go startGRPCServer(cfg.App.GRPCPort, entryService, cfg.Auth.JWTSecret)
+		go startGRPCServer(cfg.App.GRPCPort, entryService, tenantRepo, cfg.Auth.JWTSecret)
 		log.Printf("gRPC server will start on port %d", cfg.App.GRPCPort)
 	}
 
@@ -137,6 +140,21 @@ func main() {
 		AllowedHeaders:   []string{"Content-Type", "Authorization"},
 		AllowCredentials: false,
 	})
+	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		if err := db.Ping(ctx); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"unhealthy"}`))
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"healthy"}`))
+	})
 	http.Handle("/graphql", corsHandler.Handler(handlerWithAuth))
 
 	addr := fmt.Sprintf("%s:%d", cfg.App.Host, cfg.App.Port)
@@ -159,7 +177,7 @@ func main() {
 }
 
 // startGRPCServer starts the gRPC server with auth
-func startGRPCServer(port int, entryService *service.JournalEntryService, jwtSecret string) {
+func startGRPCServer(port int, entryService *service.JournalEntryService, tenantRepo repository.TenantRepositoryInterface, jwtSecret string) {
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		log.Fatalf("Failed to listen for gRPC: %v", err)
@@ -176,7 +194,7 @@ func startGRPCServer(port int, entryService *service.JournalEntryService, jwtSec
 		grpc.UnaryInterceptor(authInterceptor.Unary()),
 		grpc.StreamInterceptor(authInterceptor.Stream()),
 	)
-	journalServer := grpchandler.NewJournalServer(entryService, zap.NewNop())
+	journalServer := grpchandler.NewJournalServer(entryService, zap.NewNop()).WithTenantRepository(tenantRepo)
 
 	// Register journal proto service
 	journal_proto.RegisterJournalServiceServer(grpcServer, journalServer)

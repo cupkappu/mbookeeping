@@ -1,3 +1,6 @@
+//go:build e2e
+// +build e2e
+
 package e2e
 
 import (
@@ -34,40 +37,14 @@ func TestAuth_InvalidJWT(t *testing.T) {
 	// Just verify an error is returned (JWT validation failed)
 }
 
-func TestAuth_ValidAPIKey(t *testing.T) {
+func TestAuth_APIKeyRejected(t *testing.T) {
 	tenantID := "test-tenant-api-key"
 	client := NewClient(testBaseURL).WithAPIKey(tenantID, tenantID)
 
 	ctx := context.Background()
-
-	// Create the tenant database first
-	cfg := &struct {
-		ClickHouse struct {
-			Host     string
-			Port     int
-			Database string
-		}
-	}{}
-	cfg.ClickHouse.Host = "localhost"
-	cfg.ClickHouse.Port = 9000
-	cfg.ClickHouse.Database = "journal_service_test"
-
-	// Create tenant tables
-	if err := createTenantTables(tenantID, nil); err != nil {
-		t.Logf("Warning: Failed to create tenant tables: %v", err)
-	}
-
-	// Create an account with valid API key - should succeed
-	accountID, err := client.CreateAccount(ctx, "1001", "Cash", "ASSET", "USD")
-	if err != nil {
-		// If account creation fails due to existing data, that's OK
-		t.Logf("Account creation result: %v", err)
-	} else {
-		assert.NotEmpty(t, accountID)
-	}
-
-	// Cleanup
-	dropTenantTables(tenantID, nil)
+	_, err := client.CreateAccount(ctx, "1001", "Cash", "ASSET", "USD")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "401")
 }
 
 func TestAuth_InvalidAPIKey(t *testing.T) {
@@ -79,6 +56,7 @@ func TestAuth_InvalidAPIKey(t *testing.T) {
 	// Try to create an account - should fail
 	_, err := invalidClient.CreateAccount(ctx, "1001", "Cash", "ASSET", "USD")
 	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "401")
 }
 
 func TestAuth_NoAuth(t *testing.T) {
@@ -101,6 +79,7 @@ func TestAuth_JWTTakesPrecedence(t *testing.T) {
 	// Create client with both JWT and API key
 	client, cleanup := setupTestTenant(t)
 	defer cleanup()
+	client.apiKey = "invalid-api-key"
 
 	ctx := context.Background()
 
@@ -154,11 +133,11 @@ func TestAuth_StatusCodes(t *testing.T) {
 			wantCode: http.StatusOK,
 		},
 		{
-			name: "invalid JWT returns 200 (GraphQL error)",
+			name: "invalid JWT returns 401",
 			setupClient: func() *E2EClient {
 				return NewClient(testBaseURL).WithJWT("test", "wrong-secret")
 			},
-			wantCode: http.StatusOK, // GraphQL returns 200 even with errors
+			wantCode: http.StatusUnauthorized,
 		},
 	}
 
@@ -169,7 +148,6 @@ func TestAuth_StatusCodes(t *testing.T) {
 
 			resp := client.GraphQL(ctx, `mutation { createAccount(input: {code: "1001", name: "Test", type: ASSET, currency: "USD"}) { id } }`, nil)
 
-			// For valid requests, expect success or GraphQL error (status 200)
 			assert.Equal(t, tt.wantCode, resp.StatusCode)
 		})
 	}

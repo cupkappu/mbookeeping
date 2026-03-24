@@ -244,6 +244,7 @@ func (rc *RateCache) DeleteAllRates(ctx context.Context) error {
 // RefreshChannel provides a channel for rate refresh notifications.
 type RefreshChannel struct {
 	cache   *RedisCache
+	pubsub  *redis.PubSub
 	channel <-chan *redis.Message
 	mu      sync.Mutex
 }
@@ -255,6 +256,7 @@ func NewRefreshChannel(cache *RedisCache, channelName string) *RefreshChannel {
 
 	return &RefreshChannel{
 		cache:   cache,
+		pubsub:  pubsub,
 		channel: ch,
 	}
 }
@@ -266,7 +268,10 @@ func (rc *RefreshChannel) Channel() <-chan *redis.Message {
 
 // Close closes the subscription.
 func (rc *RefreshChannel) Close() error {
-	return rc.cache.client.Close()
+	if rc.pubsub != nil {
+		return rc.pubsub.Close()
+	}
+	return nil
 }
 
 // AsyncRefresher provides asynchronous rate refresh functionality.
@@ -274,6 +279,7 @@ type AsyncRefresher struct {
 	cache     *RedisCache
 	refreshCh chan RefreshRequest
 	logger    *zap.Logger
+	handler   func(context.Context, RefreshRequest) RefreshResult
 	wg        sync.WaitGroup
 	stopCh    chan struct{}
 }
@@ -297,11 +303,20 @@ type RefreshResult struct {
 }
 
 // NewAsyncRefresher creates a new AsyncRefresher.
-func NewAsyncRefresher(cache *RedisCache, logger *zap.Logger, workerCount int) *AsyncRefresher {
+func NewAsyncRefresher(
+	cache *RedisCache,
+	logger *zap.Logger,
+	workerCount int,
+	handler func(context.Context, RefreshRequest) RefreshResult,
+) *AsyncRefresher {
+	if workerCount <= 0 {
+		workerCount = 1
+	}
 	refresher := &AsyncRefresher{
 		cache:     cache,
 		refreshCh: make(chan RefreshRequest, 100),
 		logger:    logger,
+		handler:   handler,
 		stopCh:    make(chan struct{}),
 	}
 
@@ -336,13 +351,16 @@ func (ar *AsyncRefresher) processRefresh(req RefreshRequest) {
 		zap.String("provider", req.Provider))
 
 	result := RefreshResult{
-		Base:    req.Base,
-		Quote:   req.Quote,
+		Base:     req.Base,
+		Quote:    req.Quote,
 		Provider: req.Provider,
 	}
+	if ar.handler != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		result = ar.handler(ctx, req)
+		cancel()
+	}
 
-	// In a real implementation, this would call the provider
-	// For now, we just signal completion
 	if req.Callback != nil {
 		req.Callback <- result
 	}

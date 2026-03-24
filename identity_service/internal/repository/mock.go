@@ -108,13 +108,15 @@ func (r *MockTenantRepository) GetByName(name string) (*models.Tenant, error) {
 // MockUser returns a new user for testing
 func MockUser(email, passwordHash, tenantID string) *models.User {
 	return &models.User{
-		ID:           uuid.New().String(),
-		TenantID:     tenantID,
-		Email:        email,
-		PasswordHash: passwordHash,
-		Status:       models.UserStatusActive,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
+		ID:                uuid.New().String(),
+		TenantID:          tenantID,
+		Email:             email,
+		Name:              "",
+		PreferredCurrency: "HKD",
+		PasswordHash:      passwordHash,
+		Status:            models.UserStatusActive,
+		CreatedAt:         time.Now(),
+		UpdatedAt:         time.Now(),
 	}
 }
 

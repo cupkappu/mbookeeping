@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -97,6 +98,25 @@ func (c *E2EClient) GraphQL(ctx context.Context, query string, variables map[str
 	}
 
 	response.StatusCode = resp.StatusCode
+	if resp.StatusCode >= http.StatusBadRequest {
+		message := firstNonEmpty(
+			response.ErrorMessage(),
+			strings.TrimSpace(string(respBody)),
+			http.StatusText(resp.StatusCode),
+		)
+		return &Response{
+			StatusCode: resp.StatusCode,
+			Err:        fmt.Errorf("unexpected status %d: %s", resp.StatusCode, message),
+		}
+	}
+
+	if response.Data == nil && len(response.Errors) == 0 {
+		return &Response{
+			StatusCode: resp.StatusCode,
+			Err:        fmt.Errorf("missing GraphQL payload in response"),
+		}
+	}
+
 	return &response
 }
 
@@ -143,6 +163,15 @@ func (r *Response) ErrorMessage() string {
 	}
 	if len(r.Errors) > 0 {
 		return r.Errors[0].Message
+	}
+	return ""
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
 	}
 	return ""
 }
@@ -400,6 +429,13 @@ func (c *E2EClient) ListJournalEntries(ctx context.Context) ([]*JournalEntry, er
 				status
 				drTotal
 				crTotal
+				lines {
+					id
+					accountId
+					direction
+					amount
+					currency
+				}
 			}
 		}
 	`

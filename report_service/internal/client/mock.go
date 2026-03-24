@@ -32,10 +32,14 @@ type TransactionInfo struct {
 	ID          uuid.UUID
 	Description string
 	Type        string
+	Status      string
 	Amount      decimal.Decimal
 	Currency    string
 	CategoryID  *uuid.UUID
+	JournalEntryID *string
 	UserID      uuid.UUID
+	OccurredAt  time.Time
+	CompletedAt *time.Time
 	CreatedAt   time.Time
 }
 
@@ -85,7 +89,21 @@ func NewMockTransactionClient() *MockTransactionClient {
 }
 
 func (m *MockTransactionClient) GetTransactions(ctx context.Context, tenantID uuid.UUID, from, to *time.Time) ([]*TransactionInfo, error) {
-	return m.transactions, nil
+	result := make([]*TransactionInfo, 0, len(m.transactions))
+	for _, tx := range m.transactions {
+		anchor := tx.OccurredAt
+		if anchor.IsZero() {
+			anchor = tx.CreatedAt
+		}
+		if from != nil && anchor.Before(*from) {
+			continue
+		}
+		if to != nil && anchor.After(*to) {
+			continue
+		}
+		result = append(result, tx)
+	}
+	return result, nil
 }
 
 func (m *MockTransactionClient) GetDebts(ctx context.Context, tenantID uuid.UUID, from, to *time.Time) ([]*DebtInfo, error) {

@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"errors"
 	"math"
+	"strings"
 	"sync"
 )
 
@@ -23,11 +24,11 @@ type RateGraph struct {
 
 // Edge represents a directed edge with rate information.
 type Edge struct {
-	From    string
-	To      string
-	Rate    float64
-	Source  string
-	Weight  float64 // -log(rate) for shortest path calculation
+	From   string
+	To     string
+	Rate   float64
+	Source string
+	Weight float64 // -log(rate) for shortest path calculation
 }
 
 // NewRateGraph creates a new RateGraph.
@@ -44,6 +45,9 @@ func (g *RateGraph) AddEdge(from, to string, rate float64, source string) {
 
 	if g.edges[from] == nil {
 		g.edges[from] = make(map[string]*Edge)
+	}
+	if g.edges[to] == nil {
+		g.edges[to] = make(map[string]*Edge)
 	}
 
 	// Calculate weight as -log(rate) for multiplication in path finding
@@ -250,9 +254,9 @@ func (g *RateGraph) BuildFromRates(rates map[string]float64, source string) {
 	defer g.mu.Unlock()
 
 	for key, rate := range rates {
-		parts := splitRateKey(key)
-		if len(parts) == 2 {
-			g.addEdgeUnsafe(parts[0], parts[1], rate, source)
+		base, quote, ok := splitRateKey(key)
+		if ok {
+			g.addEdgeUnsafe(base, quote, rate, source)
 		}
 	}
 }
@@ -261,6 +265,9 @@ func (g *RateGraph) BuildFromRates(rates map[string]float64, source string) {
 func (g *RateGraph) addEdgeUnsafe(from, to string, rate float64, source string) {
 	if g.edges[from] == nil {
 		g.edges[from] = make(map[string]*Edge)
+	}
+	if g.edges[to] == nil {
+		g.edges[to] = make(map[string]*Edge)
 	}
 
 	weight := -math.Log(rate)
@@ -278,13 +285,12 @@ func (g *RateGraph) addEdgeUnsafe(from, to string, rate float64, source string) 
 }
 
 // splitRateKey splits a rate key into base and quote parts.
-func splitRateKey(key string) [2]string {
-	for i := 0; i < len(key)-1; i++ {
-		if key[i] == '_' {
-			return [2]string{key[:i], key[i+1:]}
-		}
+func splitRateKey(key string) (string, string, bool) {
+	parts := strings.SplitN(key, "_", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
 	}
-	return [2]string{key, ""}
+	return parts[0], parts[1], true
 }
 
 // priorityQueue implements heap.Interface for Dijkstra's algorithm.

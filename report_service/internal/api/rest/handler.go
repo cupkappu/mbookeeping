@@ -3,9 +3,11 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -35,6 +37,7 @@ const (
 	ErrCodeUnauthorized  = "UNAUTHORIZED"
 	ErrCodeBadRequest    = "BAD_REQUEST"
 	ErrCodeInternalError = "INTERNAL_ERROR"
+	maxTrendMonths       = 24
 )
 
 // getTenantIDFromContext safely extracts tenant_id from context
@@ -76,6 +79,7 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period := r.URL.Query().Get("period")
+	period = strings.TrimSpace(period)
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
 		return
@@ -84,6 +88,10 @@ func (h *Handler) GetSummaryReport(w http.ResponseWriter, r *http.Request) {
 	report, err := h.svc.GetSummaryReport(r.Context(), tenantID, period)
 	if err != nil {
 		h.logger.Error("failed to get summary report", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidPeriod) {
+			h.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		h.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -100,6 +108,7 @@ func (h *Handler) GetAAReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period := r.URL.Query().Get("period")
+	period = strings.TrimSpace(period)
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
 		return
@@ -108,6 +117,10 @@ func (h *Handler) GetAAReport(w http.ResponseWriter, r *http.Request) {
 	report, err := h.svc.GetAAReport(r.Context(), tenantID, period)
 	if err != nil {
 		h.logger.Error("failed to get AA report", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidPeriod) {
+			h.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		h.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -124,6 +137,7 @@ func (h *Handler) GetTrendReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period := r.URL.Query().Get("period")
+	period = strings.TrimSpace(period)
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
 		return
@@ -131,14 +145,21 @@ func (h *Handler) GetTrendReport(w http.ResponseWriter, r *http.Request) {
 
 	months := 3 // default
 	if m := r.URL.Query().Get("months"); m != "" {
-		if parsed, err := strconv.Atoi(m); err == nil && parsed > 0 {
-			months = parsed
+		parsed, err := strconv.Atoi(m)
+		if err != nil || parsed < 1 || parsed > maxTrendMonths {
+			h.writeError(w, http.StatusBadRequest, fmt.Sprintf("months must be between 1 and %d", maxTrendMonths))
+			return
 		}
+		months = parsed
 	}
 
 	report, err := h.svc.GetTrendReport(r.Context(), tenantID, period, months)
 	if err != nil {
 		h.logger.Error("failed to get trend report", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidPeriod) {
+			h.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		h.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -155,6 +176,7 @@ func (h *Handler) GetByCategoryReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period := r.URL.Query().Get("period")
+	period = strings.TrimSpace(period)
 	if period == "" {
 		h.writeError(w, http.StatusBadRequest, "period is required")
 		return
@@ -165,6 +187,10 @@ func (h *Handler) GetByCategoryReport(w http.ResponseWriter, r *http.Request) {
 	report, err := h.svc.GetByCategoryReport(r.Context(), tenantID, period, categoryType)
 	if err != nil {
 		h.logger.Error("failed to get by-category report", zap.Error(err))
+		if errors.Is(err, service.ErrInvalidPeriod) {
+			h.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		h.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -188,6 +214,9 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }

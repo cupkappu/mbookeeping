@@ -9,6 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func extractRequiredString(ctx context.Context, key string) (string, bool) {
+	val := ctx.Value(key)
+	str, ok := val.(string)
+	if !ok || str == "" {
+		return "", false
+	}
+
+	return str, true
+}
+
 // TestAuthRequired tests that authentication is required for protected endpoints
 func TestAuthRequired(t *testing.T) {
 	testCases := []struct {
@@ -51,34 +61,39 @@ func TestAuthRequired(t *testing.T) {
 // TestTenantIDValidation tests tenant ID validation in context
 func TestTenantIDValidation(t *testing.T) {
 	testCases := []struct {
-		name        string
-		tenantID    interface{}
-		shouldPanic bool
+		name           string
+		tenantID       interface{}
+		expectRawValue interface{}
+		expectValid    bool
 	}{
 		{
-			name:        "valid_string_tenant",
-			tenantID:    "tenant-123",
-			shouldPanic: false,
+			name:           "valid_string_tenant",
+			tenantID:       "tenant-123",
+			expectRawValue: "tenant-123",
+			expectValid:    true,
 		},
 		{
 			name:        "nil_tenant",
 			tenantID:    nil,
-			shouldPanic: true,
+			expectValid: false,
 		},
 		{
-			name:        "wrong_type_int",
-			tenantID:    123,
-			shouldPanic: true,
+			name:           "wrong_type_int",
+			tenantID:       123,
+			expectRawValue: 123,
+			expectValid:    false,
 		},
 		{
-			name:        "wrong_type_bool",
-			tenantID:    true,
-			shouldPanic: true,
+			name:           "wrong_type_bool",
+			tenantID:       true,
+			expectRawValue: true,
+			expectValid:    false,
 		},
 		{
-			name:        "empty_string",
-			tenantID:    "",
-			shouldPanic: false, // Empty string is valid type, should be checked separately
+			name:           "empty_string",
+			tenantID:       "",
+			expectRawValue: "",
+			expectValid:    false,
 		},
 	}
 
@@ -91,10 +106,18 @@ func TestTenantIDValidation(t *testing.T) {
 			}
 
 			val := ctx.Value("tenant_id")
-			if tc.shouldPanic {
+			if tc.tenantID == nil {
 				assert.Nil(t, val)
 			} else {
-				assert.NotNil(t, val)
+				assert.Equal(t, tc.expectRawValue, val)
+			}
+
+			tenantID, ok := extractRequiredString(ctx, "tenant_id")
+			assert.Equal(t, tc.expectValid, ok)
+			if tc.expectValid {
+				assert.Equal(t, tc.expectRawValue, tenantID)
+			} else {
+				assert.Empty(t, tenantID)
 			}
 		})
 	}
@@ -210,10 +233,12 @@ func TestMiddlewareAuthFlow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := tc.setupContext()
 
-			tenantID := ctx.Value("tenant_id")
+			tenantID, ok := extractRequiredString(ctx, "tenant_id")
 			if tc.shouldError {
-				assert.Nil(t, tenantID)
+				assert.False(t, ok)
+				assert.Empty(t, tenantID)
 			} else {
+				require.True(t, ok)
 				assert.Equal(t, tc.expectedTenant, tenantID)
 			}
 		})

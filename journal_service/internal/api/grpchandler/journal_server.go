@@ -3,20 +3,24 @@ package grpchandler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mbookeeping/journal_service/api/proto/journal"
 	"github.com/mbookeeping/journal_service/internal/models"
 	"github.com/mbookeeping/journal_service/internal/repository"
 	"github.com/mbookeeping/journal_service/internal/service"
+	"github.com/mbookeeping/pkg/security"
 
 	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var (
-	ErrJournalNotFound   = errors.New("journal entry not found")
+	ErrJournalNotFound    = errors.New("journal entry not found")
 	ErrJournalNotBalanced = errors.New("journal entry is not balanced")
 )
 
@@ -24,6 +28,7 @@ var (
 type JournalServer struct {
 	journal.UnimplementedJournalServiceServer
 	entryService *service.JournalEntryService
+	tenantRepo   repository.TenantRepositoryInterface
 	logger       *zap.Logger
 }
 
@@ -38,8 +43,20 @@ func NewJournalServer(
 	}
 }
 
+func (s *JournalServer) WithTenantRepository(tenantRepo repository.TenantRepositoryInterface) *JournalServer {
+	s.tenantRepo = tenantRepo
+	return s
+}
+
 // CreateJournalEntry creates a new journal entry
 func (s *JournalServer) CreateJournalEntry(ctx context.Context, req *journal.CreateJournalEntryRequest) (*journal.CreateJournalEntryResponse, error) {
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.CreateJournalEntryResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
 	// Convert proto lines to service input
 	lines := make([]service.CreateJournalLineInput, len(req.Lines))
 	for i, line := range req.Lines {
@@ -70,7 +87,7 @@ func (s *JournalServer) CreateJournalEntry(ctx context.Context, req *journal.Cre
 		Lines:       lines,
 	}
 
-	entry, err := s.entryService.Create(ctx, req.TenantId, input)
+	entry, err := s.entryService.Create(ctx, tenantID, input)
 	if err != nil {
 		s.logger.Error("failed to create journal entry", zap.Error(err))
 		return &journal.CreateJournalEntryResponse{
@@ -85,12 +102,19 @@ func (s *JournalServer) CreateJournalEntry(ctx context.Context, req *journal.Cre
 
 // GetJournalEntry retrieves a journal entry by ID
 func (s *JournalServer) GetJournalEntry(ctx context.Context, req *journal.GetJournalEntryRequest) (*journal.GetJournalEntryResponse, error) {
-	entry, err := s.entryService.GetByID(ctx, req.TenantId, req.EntryId)
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.GetJournalEntryResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	entry, err := s.entryService.GetByID(ctx, tenantID, req.EntryId)
 	if err != nil {
 		if errors.Is(err, service.ErrEntryNotFound) {
 			return &journal.GetJournalEntryResponse{
-				Entry:  nil,
-				Found:  false,
+				Entry:        nil,
+				Found:        false,
 				ErrorMessage: "",
 			}, nil
 		}
@@ -101,25 +125,30 @@ func (s *JournalServer) GetJournalEntry(ctx context.Context, req *journal.GetJou
 	}
 
 	return &journal.GetJournalEntryResponse{
-		Entry:  entryToProto(entry),
-		Found:  true,
+		Entry:        entryToProto(entry),
+		Found:        true,
 		ErrorMessage: "",
 	}, nil
 }
 
 // ListJournalEntries lists journal entries with optional filters
 func (s *JournalServer) ListJournalEntries(ctx context.Context, req *journal.ListJournalEntriesRequest) (*journal.ListJournalEntriesResponse, error) {
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.ListJournalEntriesResponse{}, nil
+	}
+
 	filter := repository.JournalEntryFilter{
 		From:      req.StartDate.AsTime(),
 		To:        req.EndDate.AsTime(),
 		AccountID: "", // Could add account filter if needed
 	}
 
-	entries, err := s.entryService.List(ctx, req.TenantId, filter)
+	entries, err := s.entryService.List(ctx, tenantID, filter)
 	if err != nil {
 		s.logger.Error("failed to list journal entries", zap.Error(err))
 		return &journal.ListJournalEntriesResponse{
-			Entries:   nil,
+			Entries:    nil,
 			TotalCount: 0,
 		}, err
 	}
@@ -130,18 +159,25 @@ func (s *JournalServer) ListJournalEntries(ctx context.Context, req *journal.Lis
 	}
 
 	return &journal.ListJournalEntriesResponse{
-		Entries:   protos,
+		Entries:    protos,
 		TotalCount: int32(len(entries)),
 	}, nil
 }
 
 // PostJournalEntry posts a draft journal entry
 func (s *JournalServer) PostJournalEntry(ctx context.Context, req *journal.PostJournalEntryRequest) (*journal.PostJournalEntryResponse, error) {
-	entry, err := s.entryService.Post(ctx, req.TenantId, req.EntryId)
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.PostJournalEntryResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	entry, err := s.entryService.Post(ctx, tenantID, req.EntryId)
 	if err != nil {
 		s.logger.Error("failed to post journal entry", zap.Error(err))
 		return &journal.PostJournalEntryResponse{
-			Entry:  nil,
+			Entry:        nil,
 			ErrorMessage: err.Error(),
 		}, nil
 	}
@@ -151,14 +187,93 @@ func (s *JournalServer) PostJournalEntry(ctx context.Context, req *journal.PostJ
 	}, nil
 }
 
+// PostTransactionEffect derives and posts a transaction's accounting impact.
+func (s *JournalServer) PostTransactionEffect(ctx context.Context, req *journal.PostTransactionEffectRequest) (*journal.PostTransactionEffectResponse, error) {
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.PostTransactionEffectResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	if err := s.ensureTenantReady(ctx, tenantID); err != nil {
+		return &journal.PostTransactionEffectResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	var occurredAt time.Time
+	if req.OccurredAt != nil {
+		occurredAt = req.OccurredAt.AsTime()
+	}
+
+	legs := make([]service.TransactionEffectLegInput, len(req.Legs))
+	for i, leg := range req.Legs {
+		amount, err := decimal.NewFromString(leg.Amount)
+		if err != nil {
+			return &journal.PostTransactionEffectResponse{
+				ErrorMessage: "invalid amount format",
+			}, nil
+		}
+
+		legs[i] = service.TransactionEffectLegInput{
+			FromPartyType: leg.FromPartyType,
+			ToPartyType:   leg.ToPartyType,
+			Direction:     leg.Direction,
+			Amount:        amount,
+		}
+	}
+	postingContext, err := postingSelectionFromContext(ctx)
+	if err != nil {
+		return &journal.PostTransactionEffectResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	entry, skipped, err := s.entryService.PostTransactionEffect(ctx, tenantID, service.PostTransactionEffectInput{
+		TransactionID:        req.TransactionId,
+		TransactionType:      req.TransactionType,
+		Date:                 occurredAt,
+		Description:          req.Description,
+		Currency:             req.Currency,
+		SourceAccountID:      postingContext.SourceAccountID,
+		DestinationAccountID: postingContext.DestinationAccountID,
+		DestinationAmount:    postingContext.DestinationAmount,
+		DestinationCurrency:  postingContext.DestinationCurrency,
+		Legs:                 legs,
+	})
+	if err != nil {
+		s.logger.Error("failed to post transaction effect", zap.Error(err))
+		return &journal.PostTransactionEffectResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
+	resp := &journal.PostTransactionEffectResponse{
+		Skipped: skipped,
+	}
+	if entry != nil {
+		resp.Entry = entryToProto(entry)
+	}
+
+	return resp, nil
+}
+
 // GetTrialBalance returns the trial balance for a tenant
 func (s *JournalServer) GetTrialBalance(ctx context.Context, req *journal.GetTrialBalanceRequest) (*journal.GetTrialBalanceResponse, error) {
+	tenantID, err := resolveTenantID(ctx, req.TenantId)
+	if err != nil {
+		return &journal.GetTrialBalanceResponse{
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+
 	var date time.Time
 	if !req.AsOfDate.AsTime().IsZero() {
 		date = req.AsOfDate.AsTime()
 	}
 
-	items, err := s.entryService.GetTrialBalance(ctx, req.TenantId, date)
+	items, err := s.entryService.GetTrialBalance(ctx, tenantID, date)
 	if err != nil {
 		s.logger.Error("failed to get trial balance", zap.Error(err))
 		return &journal.GetTrialBalanceResponse{
@@ -183,6 +298,83 @@ func (s *JournalServer) GetTrialBalance(ctx context.Context, req *journal.GetTri
 	return &journal.GetTrialBalanceResponse{
 		Items: protos,
 	}, nil
+}
+
+func (s *JournalServer) ensureTenantReady(ctx context.Context, tenantID string) error {
+	if s.tenantRepo == nil || tenantID == "" {
+		return nil
+	}
+
+	existing, err := s.tenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("failed to load tenant %s: %w", tenantID, err)
+	}
+	if existing != nil {
+		return nil
+	}
+
+	return s.tenantRepo.Create(ctx, &models.Tenant{
+		ID:   tenantID,
+		Name: fmt.Sprintf("Tenant %s", tenantID),
+	})
+}
+
+func resolveTenantID(ctx context.Context, requested string) (string, error) {
+	authTenantID, err := security.GetTenantID(ctx)
+	if err != nil || authTenantID == "" {
+		return "", errors.New("authenticated tenant is required")
+	}
+
+	if requested != "" && requested != authTenantID {
+		return "", errors.New("tenant id does not match authenticated tenant")
+	}
+
+	return authTenantID, nil
+}
+
+type postingSelection struct {
+	SourceAccountID      string
+	DestinationAccountID string
+	DestinationAmount    *decimal.Decimal
+	DestinationCurrency  string
+}
+
+func postingSelectionFromContext(ctx context.Context) (postingSelection, error) {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return postingSelection{}, nil
+	}
+
+	selection := postingSelection{
+		SourceAccountID:      firstMetadataValue(md.Get("x-source-account-id"), md.Get("x-from-account-id")),
+		DestinationAccountID: firstMetadataValue(md.Get("x-destination-account-id"), md.Get("x-to-account-id")),
+	}
+
+	if rawAmount := firstMetadataValue(md.Get("x-destination-amount")); rawAmount != "" {
+		parsed, err := decimal.NewFromString(rawAmount)
+		if err != nil {
+			return postingSelection{}, fmt.Errorf("invalid destination amount metadata: %w", err)
+		}
+		selection.DestinationAmount = &parsed
+	}
+	selection.DestinationCurrency = firstMetadataValue(md.Get("x-destination-currency"))
+	if selection.DestinationCurrency != "" {
+		selection.DestinationCurrency = strings.ToUpper(strings.TrimSpace(selection.DestinationCurrency))
+	}
+
+	return selection, nil
+}
+
+func firstMetadataValue(groups ...[]string) string {
+	for _, values := range groups {
+		for _, value := range values {
+			trimmed := strings.TrimSpace(value)
+			if trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
 }
 
 // entryToProto converts a JournalEntry model to proto message

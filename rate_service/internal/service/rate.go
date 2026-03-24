@@ -3,43 +3,53 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"go.uber.org/zap"
 	"rate_service/internal/cache"
 	"rate_service/internal/graph"
 	"rate_service/internal/provider"
-	"go.uber.org/zap"
 )
 
 // RateService provides exchange rate operations.
 type RateService struct {
-	logger       *zap.Logger
-	providers    map[string]provider.Provider
-	aggregator   *provider.AggregatorProvider
-	graph        *graph.RateGraph
-	rateCache    *cache.RateCache
+	logger         *zap.Logger
+	providers      map[string]provider.Provider
+	aggregator     *provider.AggregatorProvider
+	graph          *graph.RateGraph
+	rateCache      *cache.RateCache
 	asyncRefresher *cache.AsyncRefresher
-	mu           sync.RWMutex
+	mu             sync.RWMutex
 }
 
 // Config holds RateService configuration.
 type Config struct {
-	Logger       *zap.Logger
-	Cache        *cache.RedisCache
-	WorkerCount  int
+	Logger      *zap.Logger
+	Cache       *cache.RedisCache
+	WorkerCount int
 }
 
 // NewRateService creates a new RateService.
 func NewRateService(cfg Config) *RateService {
-	svc := &RateService{
-		logger:       cfg.Logger,
-		providers:    make(map[string]provider.Provider),
-		aggregator:   provider.NewAggregatorProvider("aggregator", 2*time.Minute),
-		graph:        graph.NewRateGraph(),
-		rateCache:    cache.NewRateCache(cfg.Cache),
-		asyncRefresher: cache.NewAsyncRefresher(cfg.Cache, cfg.Logger, cfg.WorkerCount),
+	logger := cfg.Logger
+	if logger == nil {
+		logger = zap.NewNop()
 	}
+
+	svc := &RateService{
+		logger:         logger,
+		providers:      make(map[string]provider.Provider),
+		aggregator:     provider.NewAggregatorProvider("aggregator", 2*time.Minute),
+		graph:          graph.NewRateGraph(),
+		rateCache:      nil,
+		asyncRefresher: nil,
+	}
+	if cfg.Cache != nil {
+		svc.rateCache = cache.NewRateCache(cfg.Cache)
+	}
+	svc.asyncRefresher = cache.NewAsyncRefresher(cfg.Cache, logger, cfg.WorkerCount, svc.handleRefreshRequest)
 
 	return svc
 }
@@ -47,15 +57,19 @@ func NewRateService(cfg Config) *RateService {
 // RegisterProvider registers a provider with the service.
 func (s *RateService) RegisterProvider(p provider.Provider) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	s.providers[p.Name()] = p
 	s.aggregator.Register(p)
+	s.mu.Unlock()
 
-	// Add provider's rates to the graph
+	go s.warmProviderGraph(p)
+}
+
+func (s *RateService) warmProviderGraph(p provider.Provider) {
 	for _, pair := range p.SupportedPairs() {
 		s.logger.Info("Registering pair", zap.String("provider", p.Name()), zap.String("pair", pair[0]+"/"+pair[1]))
-		rate, err := p.GetRate(context.Background(), pair[0], pair[1])
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		rate, err := p.GetRate(ctx, pair[0], pair[1])
+		cancel()
 		if err == nil {
 			s.logger.Info("Adding edge to graph", zap.String("from", pair[0]), zap.String("to", pair[1]), zap.Float64("rate", rate.Value))
 			s.graph.AddBidirectionalEdge(pair[0], pair[1], rate.Value, p.Name())
@@ -67,22 +81,26 @@ func (s *RateService) RegisterProvider(p provider.Provider) {
 
 // GetRate retrieves the best rate for a base/quote pair.
 func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provider.Rate, error) {
-	// Check cache first
-	cached, err := s.rateCache.GetRate(ctx, base, quote)
-	if err == nil && cached != nil {
-		s.logger.Debug("Cache hit",
-			zap.String("base", base),
-			zap.String("quote", quote))
+	base, quote = normalizePair(base, quote)
 
-		// Check if still valid
-		if time.Now().Before(cached.ExpiresAt) {
-			return &provider.Rate{
-				Base:      base,
-				Quote:     quote,
-				Value:     cached.Value,
-				Source:    cached.Source,
-				UpdatedAt: cached.CachedAt,
-			}, nil
+	// Check cache first
+	if s.rateCache != nil {
+		cached, err := s.rateCache.GetRate(ctx, base, quote)
+		if err == nil && cached != nil {
+			s.logger.Debug("Cache hit",
+				zap.String("base", base),
+				zap.String("quote", quote))
+
+			// Check if still valid
+			if time.Now().Before(cached.ExpiresAt) {
+				return &provider.Rate{
+					Base:      base,
+					Quote:     quote,
+					Value:     cached.Value,
+					Source:    cached.Source,
+					UpdatedAt: cached.CachedAt,
+				}, nil
+			}
 		}
 	}
 
@@ -90,12 +108,14 @@ func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provide
 	rate, err := s.aggregator.GetBestRate(ctx, base, quote)
 	if err == nil {
 		// Success from provider, cache and return
-		ttl := s.aggregator.TTL()
-		if ttl == 0 {
-			ttl = 5 * time.Minute
-		}
-		if err := s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl); err != nil {
-			s.logger.Warn("Failed to cache rate", zap.Error(err))
+		if s.rateCache != nil {
+			ttl := s.providerTTL(rate.Source)
+			if ttl == 0 {
+				ttl = 5 * time.Minute
+			}
+			if err := s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl); err != nil {
+				s.logger.Warn("Failed to cache rate", zap.Error(err))
+			}
 		}
 		return rate, nil
 	}
@@ -122,10 +142,12 @@ func (s *RateService) GetRate(ctx context.Context, base, quote string) (*provide
 				}
 
 				// Cache the fallback rate
-				ttl := 2 * time.Minute
-				if err := s.rateCache.SetRate(ctx, base, quote, fallbackRate.Value, fallbackRate.Source, ttl); err != nil {
-			s.logger.Warn("Failed to cache fallback rate", zap.Error(err))
-		}
+				if s.rateCache != nil {
+					ttl := 2 * time.Minute
+					if err := s.rateCache.SetRate(ctx, base, quote, fallbackRate.Value, fallbackRate.Source, ttl); err != nil {
+						s.logger.Warn("Failed to cache fallback rate", zap.Error(err))
+					}
+				}
 				return fallbackRate, nil
 			}
 		}
@@ -182,31 +204,23 @@ func (s *RateService) GetProviders() []provider.Provider {
 
 // RefreshRate requests an async refresh of a rate.
 func (s *RateService) RefreshRate(ctx context.Context, base, quote string) {
-	resultCh := make(chan cache.RefreshResult, 1)
-
-	s.asyncRefresher.RequestRefresh(cache.RefreshRequest{
-		Base:     base,
-		Quote:    quote,
-		Callback: resultCh,
-	})
-
-	// Wait for completion (non-blocking)
-	select {
-	case result := <-resultCh:
-		s.logger.Debug("Rate refreshed",
-			zap.String("base", result.Base),
-			zap.String("quote", result.Quote),
-			zap.Float64("value", result.Value))
-	case <-time.After(5 * time.Second):
-		s.logger.Warn("Rate refresh timeout",
-			zap.String("base", base),
-			zap.String("quote", quote))
-	case <-ctx.Done():
+	if s.asyncRefresher == nil {
+		return
 	}
+	if ctx.Err() != nil {
+		return
+	}
+
+	base, quote = normalizePair(base, quote)
+	s.asyncRefresher.RequestRefresh(cache.RefreshRequest{
+		Base:  base,
+		Quote: quote,
+	})
 }
 
 // Convert converts an amount from one currency to another.
 func (s *RateService) Convert(ctx context.Context, amount float64, from, to string) (float64, error) {
+	from, to = normalizePair(from, to)
 	if from == to {
 		return amount, nil
 	}
@@ -282,5 +296,54 @@ func (s *RateService) GetGraph() *graph.RateGraph {
 
 // Stop gracefully stops the service.
 func (s *RateService) Stop() {
-	s.asyncRefresher.Stop()
+	if s.asyncRefresher != nil {
+		s.asyncRefresher.Stop()
+	}
+}
+
+func (s *RateService) handleRefreshRequest(ctx context.Context, req cache.RefreshRequest) cache.RefreshResult {
+	base, quote := normalizePair(req.Base, req.Quote)
+	result := cache.RefreshResult{
+		Base:     base,
+		Quote:    quote,
+		Provider: req.Provider,
+	}
+
+	rate, err := s.aggregator.GetBestRate(ctx, base, quote)
+	if err != nil {
+		result.Error = err
+		return result
+	}
+
+	result.Value = rate.Value
+	result.Source = rate.Source
+
+	if s.rateCache != nil {
+		ttl := s.providerTTL(rate.Source)
+		if ttl == 0 {
+			ttl = 5 * time.Minute
+		}
+		if err := s.rateCache.SetRate(ctx, base, quote, rate.Value, rate.Source, ttl); err != nil {
+			s.logger.Warn("Failed to cache async refreshed rate",
+				zap.String("base", base),
+				zap.String("quote", quote),
+				zap.Error(err))
+		}
+	}
+
+	return result
+}
+
+func (s *RateService) providerTTL(source string) time.Duration {
+	s.mu.RLock()
+	p, ok := s.providers[source]
+	s.mu.RUnlock()
+	if ok {
+		return p.TTL()
+	}
+	return s.aggregator.TTL()
+}
+
+func normalizePair(base, quote string) (string, string) {
+	return strings.ToUpper(strings.TrimSpace(base)), strings.ToUpper(strings.TrimSpace(quote))
 }

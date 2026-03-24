@@ -104,6 +104,12 @@ message Transaction {
   repeated Leg legs = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp updated_at = 10;
+  string category_id = 11;
+  string journal_entry_id = 12;
+  google.protobuf.Timestamp occurred_at = 13;
+  google.protobuf.Timestamp completed_at = 14;
+  string source_account_id = 15;
+  string destination_account_id = 16;
 }
 
 // CreateTransaction
@@ -115,6 +121,10 @@ message CreateTransactionRequest {
   string currency = 5;
   repeated CreateLegInputProto legs = 6;
   string metadata = 7;
+  string category_id = 8;
+  google.protobuf.Timestamp occurred_at = 9;
+  string source_account_id = 10;
+  string destination_account_id = 11;
 }
 
 message CreateLegInputProto {
@@ -199,6 +209,7 @@ message CreateExpenseRequest {
   string amount = 4;
   string currency = 5;
   string to_external = 6;
+  string source_account_id = 7;
 }
 
 message CreateExpenseResponse {
@@ -214,6 +225,7 @@ message CreateIncomeRequest {
   string amount = 4;
   string currency = 5;
   string from_external = 6;
+  string destination_account_id = 7;
 }
 
 message CreateIncomeResponse {
@@ -230,6 +242,8 @@ message CreateTransferRequest {
   string currency = 5;
   string from_user_id = 6;
   string to_user_id = 7;
+  string source_account_id = 8;
+  string destination_account_id = 9;
 }
 
 message CreateTransferResponse {

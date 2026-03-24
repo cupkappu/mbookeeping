@@ -16,6 +16,11 @@ var (
 	ErrMissingToken = errors.New("missing authorization token")
 )
 
+const (
+	defaultJWTIssuer   = "identity_service"
+	defaultJWTAudience = "accounting_services"
+)
+
 // Claims represents the JWT claims
 type Claims struct {
 	UserID   string `json:"user_id"`
@@ -43,7 +48,7 @@ func (v *JWTValidator) ValidateToken(tokenString string) (*Claims, error) {
 			return nil, ErrInvalidToken
 		}
 		return v.secret, nil
-	})
+	}, jwt.WithAudience(defaultJWTAudience), jwt.WithIssuer(defaultJWTIssuer))
 
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {

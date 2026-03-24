@@ -12,6 +12,8 @@ var (
 	ErrExpiredToken = errors.New("token has expired")
 )
 
+const defaultAudience = "accounting_services"
+
 // Claims represents the JWT claims for identity service
 type Claims struct {
 	UserID   string `json:"user_id"`
@@ -22,15 +24,15 @@ type Claims struct {
 
 // JWTService handles JWT token operations
 type JWTService struct {
-	secret    []byte
-	expiry    time.Duration
+	secret []byte
+	expiry time.Duration
 }
 
 // NewJWTService creates a new JWT service
 func NewJWTService(secret string, expiry time.Duration) *JWTService {
 	return &JWTService{
-		secret:    []byte(secret),
-		expiry:    expiry,
+		secret: []byte(secret),
+		expiry: expiry,
 	}
 }
 
@@ -47,6 +49,7 @@ func (s *JWTService) GenerateToken(userID, tenantID, email string) (string, erro
 			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    "identity_service",
 			Subject:   userID,
+			Audience:  jwt.ClaimStrings{defaultAudience},
 		},
 	}
 
@@ -61,7 +64,7 @@ func (s *JWTService) ValidateToken(tokenString string) (*Claims, error) {
 			return nil, ErrInvalidToken
 		}
 		return s.secret, nil
-	})
+	}, jwt.WithAudience(defaultAudience))
 
 	if err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {

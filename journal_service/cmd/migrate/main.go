@@ -112,12 +112,13 @@ func main() {
 			CREATE TABLE IF NOT EXISTS %s.journal_lines (
 				id String,
 				entry_id String,
+				tenant_id String,
 				account_id String,
 				direction String,
 				amount Decimal(18, 4),
 				currency String,
 				created_at DateTime,
-				PRIMARY KEY (id),
+				PRIMARY KEY (entry_id, account_id, direction),
 				INDEX idx_entry (entry_id) TYPE bloom_filter,
 				INDEX idx_account (account_id) TYPE bloom_filter
 			) ENGINE = ReplacingMergeTree(created_at)

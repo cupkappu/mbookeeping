@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/mbookeeping/journal_service/internal/models"
@@ -35,6 +36,7 @@ type UpdateAccountInput struct {
 }
 
 func (s *AccountService) Create(ctx context.Context, tenantID string, input CreateAccountInput) (*models.Account, error) {
+	input = normalizeCreateAccountInput(input)
 	if err := input.Validate(); err != nil {
 		return nil, err
 	}
@@ -42,6 +44,24 @@ func (s *AccountService) Create(ctx context.Context, tenantID string, input Crea
 	// Set tenant ID on repository
 	if taRepo, ok := s.repo.(repository.TenantAwareRepository); ok {
 		taRepo.SetTenantID(tenantID)
+	}
+
+	existingAccounts, err := s.repo.List(ctx, repository.AccountFilter{Currency: input.Currency})
+	if err != nil {
+		return nil, err
+	}
+	if existing := findMatchingAccount(existingAccounts, input.Code, input.Currency, input.Type); existing != nil {
+		if existing.Type != input.Type {
+			return nil, &ValidationError{Field: "code", Message: "account code already exists with a different type"}
+		}
+		if existing.Status != models.AccountStatusActive {
+			existing.Status = models.AccountStatusActive
+			existing.UpdatedAt = time.Now()
+			if err := s.repo.Update(ctx, existing); err != nil {
+				return nil, err
+			}
+		}
+		return existing, nil
 	}
 
 	now := time.Now()
@@ -105,15 +125,26 @@ func (s *AccountService) List(ctx context.Context, tenantID string, filter repos
 	if taRepo, ok := s.repo.(repository.TenantAwareRepository); ok {
 		taRepo.SetTenantID(tenantID)
 	}
-	return s.repo.List(ctx, filter)
+	accounts, err := s.repo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return mergeAccounts(accounts), nil
 }
 
 func (i CreateAccountInput) Validate() error {
-	if i.Code == "" {
+	if strings.TrimSpace(i.Code) == "" {
 		return ErrAccountCodeRequired
 	}
-	if i.Name == "" {
+	if strings.TrimSpace(i.Name) == "" {
 		return ErrAccountNameRequired
+	}
+	currency := strings.ToUpper(strings.TrimSpace(i.Currency))
+	if currency == "" {
+		return ErrAccountCurrencyRequired
+	}
+	if !isValidCurrencyCode(currency) {
+		return ErrInvalidAccountCurrency
 	}
 	if !i.Type.IsValid() {
 		return ErrInvalidAccountType
@@ -122,10 +153,12 @@ func (i CreateAccountInput) Validate() error {
 }
 
 var (
-	ErrAccountCodeRequired = &ValidationError{Field: "code", Message: "account code is required"}
-	ErrAccountNameRequired = &ValidationError{Field: "name", Message: "account name is required"}
-	ErrInvalidAccountType  = &ValidationError{Field: "type", Message: "invalid account type"}
-	ErrAccountNotFound     = &ValidationError{Field: "id", Message: "account not found"}
+	ErrAccountCodeRequired     = &ValidationError{Field: "code", Message: "account code is required"}
+	ErrAccountNameRequired     = &ValidationError{Field: "name", Message: "account name is required"}
+	ErrAccountCurrencyRequired = &ValidationError{Field: "currency", Message: "account currency is required"}
+	ErrInvalidAccountCurrency  = &ValidationError{Field: "currency", Message: "account currency must be a 3-letter uppercase code"}
+	ErrInvalidAccountType      = &ValidationError{Field: "type", Message: "invalid account type"}
+	ErrAccountNotFound         = &ValidationError{Field: "id", Message: "account not found"}
 )
 
 type ValidationError struct {
@@ -135,6 +168,27 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string {
 	return e.Field + ": " + e.Message
+}
+
+func normalizeCreateAccountInput(input CreateAccountInput) CreateAccountInput {
+	input.Code = strings.TrimSpace(input.Code)
+	input.Name = strings.TrimSpace(input.Name)
+	input.Currency = strings.ToUpper(strings.TrimSpace(input.Currency))
+	return input
+}
+
+func isValidCurrencyCode(value string) bool {
+	if len(value) != 3 {
+		return false
+	}
+
+	for _, char := range value {
+		if char < 'A' || char > 'Z' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // AccountSummary represents a summary of account balances grouped by type
@@ -160,7 +214,7 @@ func (s *AccountService) GetSummary(ctx context.Context, tenantID string, target
 		taRepo.SetTenantID(tenantID)
 	}
 
-	accounts, err := s.repo.List(ctx, repository.AccountFilter{})
+	accounts, err := s.List(ctx, tenantID, repository.AccountFilter{})
 	if err != nil {
 		return nil, err
 	}
@@ -193,4 +247,124 @@ func (s *AccountService) GetSummary(ctx context.Context, tenantID string, target
 	}
 
 	return summary, nil
+}
+
+func mergeAccounts(accounts []*models.Account) []*models.Account {
+	if len(accounts) < 2 {
+		return accounts
+	}
+
+	merged := make(map[string]*models.Account, len(accounts))
+	order := make([]string, 0, len(accounts))
+
+	for _, account := range accounts {
+		if account == nil {
+			continue
+		}
+
+		key := accountMergeKey(account.Code, account.Currency, account.Type)
+		existing, ok := merged[key]
+		if !ok {
+			cloned := cloneAccount(account)
+			merged[key] = cloned
+			order = append(order, key)
+			continue
+		}
+
+		totalBalance := existing.Balance.Add(account.Balance)
+		createdAt := existing.CreatedAt
+		if createdAt.IsZero() || (!account.CreatedAt.IsZero() && account.CreatedAt.Before(createdAt)) {
+			createdAt = account.CreatedAt
+		}
+		updatedAt := existing.UpdatedAt
+		if account.UpdatedAt.After(updatedAt) {
+			updatedAt = account.UpdatedAt
+		}
+
+		if preferAccountRecord(existing, account) {
+			replacement := cloneAccount(account)
+			replacement.Balance = totalBalance
+			replacement.CreatedAt = createdAt
+			replacement.UpdatedAt = updatedAt
+			if existing.Status == models.AccountStatusActive || account.Status == models.AccountStatusActive {
+				replacement.Status = models.AccountStatusActive
+			}
+			merged[key] = replacement
+			continue
+		}
+
+		existing.Balance = totalBalance
+		existing.CreatedAt = createdAt
+		existing.UpdatedAt = updatedAt
+		if account.Status == models.AccountStatusActive {
+			existing.Status = models.AccountStatusActive
+		}
+	}
+
+	result := make([]*models.Account, 0, len(order))
+	for _, key := range order {
+		result = append(result, merged[key])
+	}
+	return result
+}
+
+func findMatchingAccount(accounts []*models.Account, code, currency string, accountType models.AccountType) *models.Account {
+	var matched *models.Account
+	for _, account := range accounts {
+		if account == nil || account.Code != code || account.Currency != currency {
+			continue
+		}
+		if matched == nil {
+			matched = account
+			continue
+		}
+		if matched.Type != accountType && account.Type == accountType {
+			matched = account
+			continue
+		}
+		if preferAccountRecord(matched, account) {
+			matched = account
+		}
+	}
+	return matched
+}
+
+func preferAccountRecord(current, candidate *models.Account) bool {
+	if candidate == nil {
+		return false
+	}
+	if current == nil {
+		return true
+	}
+	if current.Status != models.AccountStatusActive && candidate.Status == models.AccountStatusActive {
+		return true
+	}
+	if current.Status == models.AccountStatusActive && candidate.Status != models.AccountStatusActive {
+		return false
+	}
+	if candidate.UpdatedAt.After(current.UpdatedAt) {
+		return true
+	}
+	if current.UpdatedAt.After(candidate.UpdatedAt) {
+		return false
+	}
+	if candidate.CreatedAt.After(current.CreatedAt) {
+		return true
+	}
+	if current.CreatedAt.After(candidate.CreatedAt) {
+		return false
+	}
+	return candidate.ID > current.ID
+}
+
+func cloneAccount(account *models.Account) *models.Account {
+	if account == nil {
+		return nil
+	}
+	cloned := *account
+	return &cloned
+}
+
+func accountMergeKey(code, currency string, accountType models.AccountType) string {
+	return code + "\x00" + currency + "\x00" + string(accountType)
 }

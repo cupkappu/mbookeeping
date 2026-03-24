@@ -55,7 +55,7 @@ func (r *TenantAwareAccountRepository) Create(ctx context.Context, acc *models.A
 func (r *TenantAwareAccountRepository) GetByID(ctx context.Context, id string) (*models.Account, error) {
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, code, name, type, currency, balance, status, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		WHERE id = ? AND tenant_id = ?
 	`, r.tableName())
 
@@ -117,7 +117,7 @@ func (r *TenantAwareAccountRepository) List(ctx context.Context, filter AccountF
 
 	query := fmt.Sprintf(`
 		SELECT id, tenant_id, code, name, type, currency, balance, status, created_at, updated_at
-		FROM %s
+		FROM %s FINAL
 		%s
 		ORDER BY code
 	`, r.tableName(), whereClause)
@@ -196,12 +196,12 @@ func (r *TenantAwareJournalEntryRepository) CreateLine(ctx context.Context, line
 		line.ID = uuid.New().String()
 	}
 	query := fmt.Sprintf(`
-		INSERT INTO %s (id, entry_id, account_id, direction, amount, currency, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO %s (id, entry_id, tenant_id, account_id, direction, amount, currency, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`, r.linesTable())
 
 	return r.db.Exec(ctx, query,
-		line.ID, line.EntryID, line.AccountID,
+		line.ID, line.EntryID, r.tenantID, line.AccountID,
 		string(line.Direction), line.Amount.String(), line.Currency,
 		line.CreatedAt,
 	)
@@ -225,6 +225,9 @@ func (r *TenantAwareJournalEntryRepository) GetByID(ctx context.Context, id stri
 		&entry.CreatedAt, &entry.UpdatedAt,
 	)
 	if err != nil {
+		if isNoRowsError(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 
@@ -258,6 +261,9 @@ func (r *TenantAwareJournalEntryRepository) FinalizeEntry(ctx context.Context, i
 		&entry.CreatedAt, &entry.UpdatedAt,
 	)
 	if err != nil {
+		if isNoRowsError(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 
@@ -404,16 +410,7 @@ func (r *TenantAwareJournalEntryRepository) List(ctx context.Context, filter Jou
 
 // NewClickHouseDB creates a new ClickHouse database connection
 func NewClickHouseDB(cfg *config.ClickHouseConfig) (clickhouse.Conn, error) {
-	return clickhouse.Open(&clickhouse.Options{
-		Addr: []string{fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)},
-		Auth: clickhouse.Auth{
-			Database: cfg.Database,
-			Username: cfg.Username,
-			Password: cfg.Password,
-		},
-		DialTimeout: cfg.DialTimeout,
-		Settings: clickhouse.Settings{
-			"mutations_sync": 2, // Wait for mutations to complete (max threads)
-		},
+	return openClickHouseConn(cfg, clickhouse.Settings{
+		"mutations_sync": 2, // Wait for mutations to complete (max threads)
 	})
 }

@@ -175,9 +175,9 @@ func TestGraphQLError(t *testing.T) {
 }
 
 func TestHandler_ParseAndExecute(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns unsupported query error", func(t *testing.T) {
@@ -379,9 +379,9 @@ func TestHandler_ParseAndExecute(t *testing.T) {
 }
 
 func TestHandler_ExecuteAccountsQuery(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns empty accounts list", func(t *testing.T) {
@@ -408,9 +408,9 @@ func TestHandler_ExecuteAccountsQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteAccountQuery(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -431,9 +431,9 @@ func TestHandler_ExecuteAccountQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteJournalEntriesQuery(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns empty entries list", func(t *testing.T) {
@@ -456,9 +456,9 @@ func TestHandler_ExecuteJournalEntriesQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteJournalEntryQuery(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -479,9 +479,9 @@ func TestHandler_ExecuteJournalEntryQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteTrialBalanceQuery(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns trial balance", func(t *testing.T) {
@@ -509,9 +509,9 @@ func TestHandler_ExecuteTrialBalanceQuery(t *testing.T) {
 }
 
 func TestHandler_ExecuteCreateAccountMutation(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing input", func(t *testing.T) {
@@ -536,12 +536,45 @@ func TestHandler_ExecuteCreateAccountMutation(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 	})
+
+	t.Run("returns error for missing currency", func(t *testing.T) {
+		vars := map[string]interface{}{
+			"input": map[string]interface{}{
+				"code": "1002",
+				"name": "Cash",
+				"type": "ASSET",
+			},
+		}
+
+		result, err := handler.executeCreateAccountMutation(ctx, vars)
+
+		assert.Nil(t, result)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "currency is required")
+	})
+
+	t.Run("returns error for non-string currency", func(t *testing.T) {
+		vars := map[string]interface{}{
+			"input": map[string]interface{}{
+				"code":     "1003",
+				"name":     "Cash",
+				"type":     "ASSET",
+				"currency": 100,
+			},
+		}
+
+		result, err := handler.executeCreateAccountMutation(ctx, vars)
+
+		assert.Nil(t, result)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "currency must be a string")
+	})
 }
 
 func TestHandler_ExecuteUpdateAccountMutation(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -576,9 +609,9 @@ func TestHandler_ExecuteUpdateAccountMutation(t *testing.T) {
 }
 
 func TestHandler_ExecuteCreateJournalEntryMutation(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing input", func(t *testing.T) {
@@ -631,9 +664,9 @@ func TestHandler_ExecuteCreateJournalEntryMutation(t *testing.T) {
 }
 
 func TestHandler_ExecutePostJournalEntryMutation(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 	ctx := context.Background()
 
 	t.Run("returns error for missing id", func(t *testing.T) {
@@ -654,9 +687,9 @@ func TestHandler_ExecutePostJournalEntryMutation(t *testing.T) {
 }
 
 func TestHandler_AccountToMap(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 	t.Run("returns nil for nil account", func(t *testing.T) {
 		result := handler.accountToMap(nil, nil)
@@ -680,9 +713,9 @@ func TestHandler_AccountToMap(t *testing.T) {
 }
 
 func TestHandler_AccountSummaryToMap(t *testing.T) {
-		accountRepo := mocks.NewMockAccountRepository()
-		entryRepo := mocks.NewMockJournalEntryRepository()
-		handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
+	accountRepo := mocks.NewMockAccountRepository()
+	entryRepo := mocks.NewMockJournalEntryRepository()
+	handler := NewHandler(accountRepo, entryRepo, nil, mocks.NewMockTenantRepository())
 
 	t.Run("returns nil for nil summary", func(t *testing.T) {
 		result := handler.accountSummaryToMap(nil, nil)

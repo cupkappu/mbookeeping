@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -49,6 +51,7 @@ func (c *TransactionGRPCClient) GetTransactions(ctx context.Context, tenantID uu
 	req := &transaction.ListTransactionsRequest{
 		TenantId: tenantID.String(),
 	}
+	ctx = withAuthToken(ctx)
 
 	if from != nil {
 		req.From = timestamppb.New(*from)
@@ -60,6 +63,9 @@ func (c *TransactionGRPCClient) GetTransactions(ctx context.Context, tenantID uu
 	resp, err := c.client.ListTransactions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list transactions: %w", err)
+	}
+	if resp.ErrorMessage != "" {
+		return nil, fmt.Errorf("failed to list transactions: %s", resp.ErrorMessage)
 	}
 
 	var result []*TransactionInfo
@@ -81,6 +87,7 @@ func (c *TransactionGRPCClient) GetDebts(ctx context.Context, tenantID uuid.UUID
 	req := &transaction.ListTransactionsRequest{
 		TenantId: tenantID.String(),
 	}
+	ctx = withAuthToken(ctx)
 
 	if from != nil {
 		req.From = timestamppb.New(*from)
@@ -92,6 +99,9 @@ func (c *TransactionGRPCClient) GetDebts(ctx context.Context, tenantID uuid.UUID
 	resp, err := c.client.ListTransactions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list transactions: %w", err)
+	}
+	if resp.ErrorMessage != "" {
+		return nil, fmt.Errorf("failed to list transactions: %s", resp.ErrorMessage)
 	}
 
 	var result []*DebtInfo
@@ -111,10 +121,14 @@ func (c *TransactionGRPCClient) GetBalance(ctx context.Context, tenantID, userID
 		TenantId: tenantID.String(),
 		UserId:   userID.String(),
 	}
+	ctx = withAuthToken(ctx)
 
 	resp, err := c.client.GetUserBalance(ctx, req)
 	if err != nil {
 		return decimal.Zero, fmt.Errorf("failed to get user balance: %w", err)
+	}
+	if resp.ErrorMessage != "" {
+		return decimal.Zero, fmt.Errorf("failed to get user balance: %s", resp.ErrorMessage)
 	}
 
 	balance, err := decimal.NewFromString(resp.Balance)
@@ -144,6 +158,17 @@ func (c *TransactionGRPCClient) convertTransaction(tx *transaction.Transaction) 
 		CreatedAt:   tx.CreatedAt.AsTime(),
 	}
 
+	occurredAt := info.CreatedAt
+	if ts := tx.GetOccurredAt(); ts != nil {
+		occurredAt = ts.AsTime()
+	}
+	info.OccurredAt = occurredAt
+
+	if ts := tx.GetCompletedAt(); ts != nil {
+		completed := ts.AsTime()
+		info.CompletedAt = &completed
+	}
+
 	// Map transaction type to string
 	switch tx.Type {
 	case transaction.TransactionType_TX_TYPE_EXPENSE:
@@ -162,6 +187,15 @@ func (c *TransactionGRPCClient) convertTransaction(tx *transaction.Transaction) 
 		info.Type = "UNKNOWN"
 	}
 
+	switch tx.Status {
+	case transaction.TransactionStatus_TX_STATUS_COMPLETED:
+		info.Status = "COMPLETED"
+	case transaction.TransactionStatus_TX_STATUS_CANCELLED:
+		info.Status = "CANCELLED"
+	default:
+		info.Status = "PENDING"
+	}
+
 	// Extract amount and currency from legs
 	if len(tx.Legs) > 0 {
 		leg := tx.Legs[0]
@@ -172,8 +206,44 @@ func (c *TransactionGRPCClient) convertTransaction(tx *transaction.Transaction) 
 		info.Amount = amount
 		info.Currency = leg.Currency
 	}
+	if tx.CategoryId != "" {
+		if parsed, err := uuid.Parse(tx.CategoryId); err == nil {
+			info.CategoryID = &parsed
+		}
+	} else if tx.Metadata != "" {
+		var payload map[string]string
+		if err := json.Unmarshal([]byte(tx.Metadata), &payload); err == nil {
+			if categoryID := payload["category_id"]; categoryID != "" {
+				if parsed, err := uuid.Parse(categoryID); err == nil {
+					info.CategoryID = &parsed
+				}
+			}
+		}
+	}
+
+	if tx.JournalEntryId != "" {
+		value := tx.JournalEntryId
+		info.JournalEntryID = &value
+	} else if tx.Metadata != "" {
+		var payload map[string]string
+		if err := json.Unmarshal([]byte(tx.Metadata), &payload); err == nil {
+			if journalEntryID := payload["journal_entry_id"]; journalEntryID != "" {
+				value := journalEntryID
+				info.JournalEntryID = &value
+			}
+		}
+	}
 
 	return info, nil
+}
+
+func withAuthToken(ctx context.Context) context.Context {
+	token := ctx.Value("auth_token")
+	raw, ok := token.(string)
+	if !ok || raw == "" {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+raw)
 }
 
 // extractDebtsFromTransaction extracts debt info from an AA split transaction

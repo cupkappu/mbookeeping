@@ -26,6 +26,7 @@ func TestJWTService_GenerateAndValidate(t *testing.T) {
 	assert.Equal(t, userID, claims.UserID)
 	assert.Equal(t, tenantID, claims.TenantID)
 	assert.Equal(t, email, claims.Email)
+	assert.Contains(t, claims.Audience, defaultAudience)
 }
 
 func TestJWTService_InvalidToken(t *testing.T) {

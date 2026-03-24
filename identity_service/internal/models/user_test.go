@@ -19,6 +19,8 @@ func TestNewUser(t *testing.T) {
 	assert.NotEmpty(t, user.ID)
 	assert.Equal(t, tenantID, user.TenantID)
 	assert.Equal(t, email, user.Email)
+	assert.Equal(t, "", user.Name)
+	assert.Equal(t, "HKD", user.PreferredCurrency)
 	assert.Equal(t, passwordHash, user.PasswordHash)
 	assert.Equal(t, UserStatusActive, user.Status)
 	assert.False(t, user.CreatedAt.IsZero())

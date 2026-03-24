@@ -92,8 +92,12 @@ func (c *Config) applyEnvOverrides() {
 	}
 	if journalAddr := os.Getenv("JOURNAL_GRPC_ADDR"); journalAddr != "" {
 		c.Journal.GRPCAddr = journalAddr
+	} else if journalAddr := os.Getenv("JOURNAL_SERVICE_ADDR"); journalAddr != "" {
+		c.Journal.GRPCAddr = journalAddr
 	}
 	if rateAddr := os.Getenv("RATE_GRPC_ADDR"); rateAddr != "" {
+		c.Rate.GRPCAddr = rateAddr
+	} else if rateAddr := os.Getenv("RATE_SERVICE_ADDR"); rateAddr != "" {
 		c.Rate.GRPCAddr = rateAddr
 	}
 }

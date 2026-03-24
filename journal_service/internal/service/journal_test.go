@@ -441,3 +441,362 @@ func TestJournalEntryService_validateAccounts(t *testing.T) {
 		assert.Error(t, svc.validateAccounts(ctx, lines))
 	})
 }
+
+func TestJournalEntryService_PostTransactionEffect(t *testing.T) {
+	ctx := context.Background()
+
+	findAccountByCode := func(t *testing.T, accounts []*models.Account, code string) *models.Account {
+		t.Helper()
+		for _, account := range accounts {
+			if account.Code == code {
+				return account
+			}
+		}
+		t.Fatalf("account %s not found", code)
+		return nil
+	}
+	hasAccountByCode := func(accounts []*models.Account, code string) bool {
+		for _, account := range accounts {
+			if account.Code == code {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("posts expense transaction into source account and expense control", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-cash", "1010", "Cash", models.AccountTypeAsset, "HKD")))
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-expense",
+			TransactionType: "EXPENSE",
+			Date:            time.Now(),
+			Description:     "Taxi",
+			Currency:        "HKD",
+			SourceAccountID: "acc-cash",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "EXTERNAL",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(80),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+		assert.Equal(t, models.EntryStatusPosted, entry.Status)
+		assert.Equal(t, "txn-tx-expense", entry.ID)
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		require.Len(t, accounts, 2)
+		assert.True(t, findAccountByCode(t, accounts, "5000-HKD").Balance.Equal(decimal.NewFromInt(80)))
+		cash, err := accountRepo.GetByID(ctx, "acc-cash")
+		require.NoError(t, err)
+		require.NotNil(t, cash)
+		assert.True(t, cash.Balance.Equal(decimal.NewFromInt(-80)))
+		assert.False(t, hasAccountByCode(accounts, "1000-HKD"))
+
+		replayed, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-expense",
+			TransactionType: "EXPENSE",
+			Date:            time.Now(),
+			Description:     "Taxi",
+			Currency:        "HKD",
+			SourceAccountID: "acc-cash",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "EXTERNAL",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(80),
+				},
+			},
+		})
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, replayed)
+		assert.Equal(t, entry.ID, replayed.ID)
+	})
+
+	t.Run("posts aa split as expense plus receivable reclassification", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-aa",
+			TransactionType: "AA_SPLIT",
+			Date:            time.Now(),
+			Description:     "Dinner split",
+			Currency:        "HKD",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "EXTERNAL",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(300),
+				},
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "RECEIVABLE",
+					Amount:        decimal.NewFromInt(100),
+				},
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "RECEIVABLE",
+					Amount:        decimal.NewFromInt(100),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		assert.True(t, findAccountByCode(t, accounts, "5000-HKD").Balance.Equal(decimal.NewFromInt(100)))
+		assert.True(t, findAccountByCode(t, accounts, "1200-HKD").Balance.Equal(decimal.NewFromInt(200)))
+		assert.True(t, findAccountByCode(t, accounts, "1000-HKD").Balance.Equal(decimal.NewFromInt(-300)))
+	})
+
+	t.Run("posts expense into explicit source account instead of cash clearing", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-wallet", "1010", "Wallet", models.AccountTypeAsset, "HKD")))
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-expense-account",
+			TransactionType: "EXPENSE",
+			Date:            time.Now(),
+			Description:     "Paid by wallet",
+			Currency:        "HKD",
+			SourceAccountID: "acc-wallet",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "EXTERNAL",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(90),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		assert.True(t, findAccountByCode(t, accounts, "5000-HKD").Balance.Equal(decimal.NewFromInt(90)))
+		wallet, err := accountRepo.GetByID(ctx, "acc-wallet")
+		require.NoError(t, err)
+		require.NotNil(t, wallet)
+		assert.True(t, wallet.Balance.Equal(decimal.NewFromInt(-90)))
+		assert.False(t, hasAccountByCode(accounts, "1000-HKD"))
+	})
+
+	t.Run("posts income into explicit destination account instead of cash clearing", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-bank", "1020", "Bank", models.AccountTypeAsset, "HKD")))
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:        "tx-income-account",
+			TransactionType:      "INCOME",
+			Date:                 time.Now(),
+			Description:          "Salary",
+			Currency:             "HKD",
+			DestinationAccountID: "acc-bank",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "EXTERNAL",
+					ToPartyType:   "USER",
+					Direction:     "INCOME",
+					Amount:        decimal.NewFromInt(120),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		assert.True(t, findAccountByCode(t, accounts, "4000-HKD").Balance.Equal(decimal.NewFromInt(-120)))
+		bank, err := accountRepo.GetByID(ctx, "acc-bank")
+		require.NoError(t, err)
+		require.NotNil(t, bank)
+		assert.True(t, bank.Balance.Equal(decimal.NewFromInt(120)))
+		assert.False(t, hasAccountByCode(accounts, "1000-HKD"))
+	})
+
+	t.Run("posts repayment with waiver against receivables", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-repayment",
+			TransactionType: "REPAYMENT",
+			Date:            time.Now(),
+			Description:     "Settlement",
+			Currency:        "HKD",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "INCOME",
+					Amount:        decimal.NewFromInt(60),
+				},
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "WAIVE",
+					Amount:        decimal.NewFromInt(40),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		assert.True(t, findAccountByCode(t, accounts, "1000-HKD").Balance.Equal(decimal.NewFromInt(60)))
+		assert.True(t, findAccountByCode(t, accounts, "1200-HKD").Balance.Equal(decimal.NewFromInt(-100)))
+		assert.True(t, findAccountByCode(t, accounts, "5000-HKD").Balance.Equal(decimal.NewFromInt(40)))
+	})
+
+	t.Run("posts transfer between explicit source and destination accounts", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-source", "1011", "Source", models.AccountTypeAsset, "HKD")))
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-destination", "1012", "Destination", models.AccountTypeAsset, "HKD")))
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:        "tx-transfer",
+			TransactionType:      "TRANSFER",
+			Date:                 time.Now(),
+			Description:          "Internal transfer",
+			Currency:             "HKD",
+			SourceAccountID:      "acc-source",
+			DestinationAccountID: "acc-destination",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(70),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+
+		source, err := accountRepo.GetByID(ctx, "acc-source")
+		require.NoError(t, err)
+		require.NotNil(t, source)
+		assert.True(t, source.Balance.Equal(decimal.NewFromInt(-70)))
+
+		destination, err := accountRepo.GetByID(ctx, "acc-destination")
+		require.NoError(t, err)
+		require.NotNil(t, destination)
+		assert.True(t, destination.Balance.Equal(decimal.NewFromInt(70)))
+	})
+
+	t.Run("posts cross-currency transfer as paired fx entries", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-source-usd", "1013", "USD Wallet", models.AccountTypeAsset, "USD")))
+		require.NoError(t, accountRepo.Create(ctx, mocks.CreateTestAccount("acc-destination-hkd", "1014", "HKD Bank", models.AccountTypeAsset, "HKD")))
+
+		destinationAmount := decimal.RequireFromString("780")
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:        "tx-transfer-fx",
+			TransactionType:      "TRANSFER",
+			Date:                 time.Now(),
+			Description:          "FX transfer",
+			Currency:             "USD",
+			SourceAccountID:      "acc-source-usd",
+			DestinationAccountID: "acc-destination-hkd",
+			DestinationAmount:    &destinationAmount,
+			DestinationCurrency:  "HKD",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(100),
+				},
+			},
+		})
+
+		require.NoError(t, err)
+		assert.False(t, skipped)
+		require.NotNil(t, entry)
+		assert.Equal(t, "txn-tx-transfer-fx", entry.ID)
+
+		secondary, err := entryRepo.GetByID(ctx, "txn-tx-transfer-fx-fx")
+		require.NoError(t, err)
+		require.NotNil(t, secondary)
+
+		source, err := accountRepo.GetByID(ctx, "acc-source-usd")
+		require.NoError(t, err)
+		require.NotNil(t, source)
+		assert.True(t, source.Balance.Equal(decimal.NewFromInt(-100)))
+
+		destination, err := accountRepo.GetByID(ctx, "acc-destination-hkd")
+		require.NoError(t, err)
+		require.NotNil(t, destination)
+		assert.True(t, destination.Balance.Equal(decimal.NewFromInt(780)))
+
+		accounts, err := accountRepo.List(ctx, repository.AccountFilter{})
+		require.NoError(t, err)
+		assert.True(t, findAccountByCode(t, accounts, "1090-USD").Balance.Equal(decimal.NewFromInt(100)))
+		assert.True(t, findAccountByCode(t, accounts, "1090-HKD").Balance.Equal(decimal.NewFromInt(-780)))
+	})
+
+	t.Run("rejects transfer when account selection is absent", func(t *testing.T) {
+		entryRepo := mocks.NewMockJournalEntryRepository()
+		accountRepo := mocks.NewMockAccountRepository()
+		svc := NewJournalEntryService(entryRepo, accountRepo)
+
+		entry, skipped, err := svc.PostTransactionEffect(ctx, "tenant-1", PostTransactionEffectInput{
+			TransactionID:   "tx-transfer-legacy",
+			TransactionType: "TRANSFER",
+			Date:            time.Now(),
+			Description:     "Legacy transfer",
+			Currency:        "HKD",
+			Legs: []TransactionEffectLegInput{
+				{
+					FromPartyType: "USER",
+					ToPartyType:   "USER",
+					Direction:     "EXPENSE",
+					Amount:        decimal.NewFromInt(10),
+				},
+			},
+		})
+
+		require.ErrorIs(t, err, ErrTransactionAccountSelectionRequired)
+		assert.False(t, skipped)
+		assert.Nil(t, entry)
+	})
+}

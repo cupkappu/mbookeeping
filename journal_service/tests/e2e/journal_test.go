@@ -1,3 +1,6 @@
+//go:build e2e
+// +build e2e
+
 package e2e
 
 import (
@@ -286,4 +289,7 @@ func TestJournal_List(t *testing.T) {
 	entries, err := client.ListJournalEntries(ctx)
 	require.NoError(t, err)
 	assert.Len(t, entries, 3)
+	for _, entry := range entries {
+		assert.Len(t, entry.Lines, 2)
+	}
 }

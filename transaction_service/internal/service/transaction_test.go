@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -18,33 +20,35 @@ import (
 
 // MockJournalClient is a mock implementation of JournalClient
 type MockJournalClient struct {
-	mu             sync.RWMutex
-	entries        []*models.JournalEntryInput
-	shouldFail     bool
+	mu              sync.RWMutex
+	entryIDs        map[string]string
+	lastEffect      *models.TransactionEffectInput
+	shouldFail      bool
 	createCallCount int
 }
 
 func NewMockJournalClient() *MockJournalClient {
 	return &MockJournalClient{
-		entries: make([]*models.JournalEntryInput, 0),
+		entryIDs: make(map[string]string),
 	}
 }
 
-func (m *MockJournalClient) CreateJournalEntry(ctx context.Context, tenantID string, entry *models.JournalEntryInput) error {
+func (m *MockJournalClient) PostTransactionEffect(ctx context.Context, tenantID string, effect *models.TransactionEffectInput) (*models.TransactionEffectResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.createCallCount++
+	m.lastEffect = effect
 	if m.shouldFail {
-		return errors.New("journal service error")
+		return nil, errors.New("journal service error")
 	}
-	m.entries = append(m.entries, entry)
-	return nil
-}
 
-func (m *MockJournalClient) GetEntries() []*models.JournalEntryInput {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.entries
+	if entryID, ok := m.entryIDs[effect.TransactionID]; ok {
+		return &models.TransactionEffectResult{EntryID: entryID}, nil
+	}
+
+	entryID := fmt.Sprintf("journal-%s", effect.TransactionID)
+	m.entryIDs[effect.TransactionID] = entryID
+	return &models.TransactionEffectResult{EntryID: entryID}, nil
 }
 
 func (m *MockJournalClient) GetCallCount() int {
@@ -62,15 +66,16 @@ func (m *MockJournalClient) SetShouldFail(shouldFail bool) {
 func (m *MockJournalClient) Clear() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries = make([]*models.JournalEntryInput, 0)
+	m.entryIDs = make(map[string]string)
+	m.lastEffect = nil
 	m.createCallCount = 0
 }
 
 // MockRateClient is a mock implementation of RateClient
 type MockRateClient struct {
-	mu             sync.RWMutex
-	rates          map[string]decimal.Decimal
-	shouldFail     bool
+	mu         sync.RWMutex
+	rates      map[string]decimal.Decimal
+	shouldFail bool
 }
 
 func NewMockRateClient() *MockRateClient {
@@ -149,29 +154,44 @@ func TestValidateCreateInput(t *testing.T) {
 	})
 
 	t.Run("zero amount leg", func(t *testing.T) {
+		sourceAccountID := "acc-source"
 		err := svc.validateCreateInput(CreateTransactionInput{
-			Type: models.TransactionTypeExpense,
-			Legs: []CreateLegInput{{Amount: decimal.Zero}},
+			Type:            models.TransactionTypeExpense,
+			SourceAccountID: &sourceAccountID,
+			Legs:            []CreateLegInput{{Amount: decimal.Zero}},
 		})
 		assert.ErrorIs(t, err, ErrInvalidTransaction)
 		assert.Contains(t, err.Error(), "amount must be positive")
 	})
 
 	t.Run("negative amount leg", func(t *testing.T) {
+		sourceAccountID := "acc-source"
 		err := svc.validateCreateInput(CreateTransactionInput{
-			Type: models.TransactionTypeExpense,
-			Legs: []CreateLegInput{{Amount: decimal.NewFromInt(-100)}},
+			Type:            models.TransactionTypeExpense,
+			SourceAccountID: &sourceAccountID,
+			Legs:            []CreateLegInput{{Amount: decimal.NewFromInt(-100)}},
 		})
 		assert.ErrorIs(t, err, ErrInvalidTransaction)
 		assert.Contains(t, err.Error(), "amount must be positive")
 	})
 
 	t.Run("valid expense input", func(t *testing.T) {
+		sourceAccountID := "acc-source"
 		err := svc.validateCreateInput(CreateTransactionInput{
-			Type: models.TransactionTypeExpense,
-			Legs: []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
+			Type:            models.TransactionTypeExpense,
+			SourceAccountID: &sourceAccountID,
+			Legs:            []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
 		})
 		assert.NoError(t, err)
+	})
+
+	t.Run("income requires destination account", func(t *testing.T) {
+		err := svc.validateCreateInput(CreateTransactionInput{
+			Type: models.TransactionTypeIncome,
+			Legs: []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
+		})
+		assert.ErrorIs(t, err, ErrInvalidTransaction)
+		assert.Contains(t, err.Error(), "destination_account_id is required for income")
 	})
 
 	t.Run("valid aa_split input with multiple legs", func(t *testing.T) {
@@ -184,6 +204,36 @@ func TestValidateCreateInput(t *testing.T) {
 		})
 		assert.NoError(t, err)
 	})
+
+	t.Run("transfer requires source and destination accounts", func(t *testing.T) {
+		err := svc.validateCreateInput(CreateTransactionInput{
+			Type: models.TransactionTypeTransfer,
+			Legs: []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
+		})
+		assert.ErrorIs(t, err, ErrInvalidTransaction)
+		assert.Contains(t, err.Error(), "source_account_id is required for transfer")
+
+		sourceAccountID := "acc-source"
+		err = svc.validateCreateInput(CreateTransactionInput{
+			Type:            models.TransactionTypeTransfer,
+			SourceAccountID: &sourceAccountID,
+			Legs:            []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
+		})
+		assert.ErrorIs(t, err, ErrInvalidTransaction)
+		assert.Contains(t, err.Error(), "destination_account_id is required for transfer")
+	})
+
+	t.Run("transfer requires different source and destination accounts", func(t *testing.T) {
+		accountID := "acc-shared"
+		err := svc.validateCreateInput(CreateTransactionInput{
+			Type:                 models.TransactionTypeTransfer,
+			SourceAccountID:      &accountID,
+			DestinationAccountID: &accountID,
+			Legs:                 []CreateLegInput{{Amount: decimal.NewFromInt(100)}},
+		})
+		assert.ErrorIs(t, err, ErrInvalidTransaction)
+		assert.Contains(t, err.Error(), "must differ for transfer")
+	})
 }
 
 func TestCreateTransaction(t *testing.T) {
@@ -193,10 +243,12 @@ func TestCreateTransaction(t *testing.T) {
 	userID := uuid.New()
 
 	t.Run("create expense transaction", func(t *testing.T) {
+		sourceAccountID := "acc-expense"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Lunch",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Lunch",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -225,10 +277,15 @@ func TestCreateTransaction(t *testing.T) {
 
 	t.Run("create transfer transaction", func(t *testing.T) {
 		toUserID := uuid.New()
+		sourceAccountID := "acc-source"
+		destinationAccountID := "acc-destination"
+		journalClient.Clear()
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeTransfer,
-			Description: "Money transfer",
-			Currency:    "HKD",
+			Type:                 models.TransactionTypeTransfer,
+			Description:          "Money transfer",
+			Currency:             "HKD",
+			SourceAccountID:      &sourceAccountID,
+			DestinationAccountID: &destinationAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -245,22 +302,26 @@ func TestCreateTransaction(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, tx)
 		assert.Equal(t, models.TransactionTypeTransfer, tx.Type)
+		assert.Equal(t, models.TransactionStatusCompleted, tx.Status)
 		assert.Len(t, tx.Legs, 1)
+		assert.Equal(t, 1, journalClient.GetCallCount())
 	})
 
 	t.Run("transaction stored in repository", func(t *testing.T) {
+		destinationAccountID := "acc-income"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeIncome,
-			Description: "Salary",
-			Currency:    "HKD",
+			Type:                 models.TransactionTypeIncome,
+			Description:          "Salary",
+			Currency:             "HKD",
+			DestinationAccountID: &destinationAccountID,
 			Legs: []CreateLegInput{
 				{
-					FromPartyType:   models.PartyTypeExternal,
-					FromPartyName:   "Employer",
-					ToPartyType:     models.PartyTypeUser,
-					ToPartyUserID:   &userID,
-					Amount:          decimal.NewFromInt(10000),
-					Direction:       models.DirectionIncome,
+					FromPartyType: models.PartyTypeExternal,
+					FromPartyName: "Employer",
+					ToPartyType:   models.PartyTypeUser,
+					ToPartyUserID: &userID,
+					Amount:        decimal.NewFromInt(10000),
+					Direction:     models.DirectionIncome,
 				},
 			},
 		}
@@ -275,13 +336,75 @@ func TestCreateTransaction(t *testing.T) {
 		assert.Equal(t, "Salary", retrieved.Description)
 	})
 
-	t.Run("journal entry created for expense", func(t *testing.T) {
+	t.Run("create transaction honors provided occurrence time", func(t *testing.T) {
+		occurredAt := time.Date(2026, time.March, 20, 8, 30, 0, 0, time.UTC)
+		sourceAccountID := "acc-dated-expense"
+		tx, err := svc.Create(ctx, tenantID, userID, CreateTransactionInput{
+			Type:            models.TransactionTypeExpense,
+			Description:     "Dated Expense",
+			Currency:        "HKD",
+			OccurredAt:      &occurredAt,
+			SourceAccountID: &sourceAccountID,
+			Legs: []CreateLegInput{
+				{
+					FromPartyType:   models.PartyTypeUser,
+					FromPartyUserID: &userID,
+					ToPartyType:     models.PartyTypeExternal,
+					ToPartyName:     "Merchant",
+					Amount:          decimal.NewFromInt(88),
+					Direction:       models.DirectionExpense,
+				},
+			},
+		})
+		require.NoError(t, err)
+		assert.True(t, tx.OccurredAt.Equal(occurredAt))
+		assert.True(t, tx.CreatedAt.Equal(occurredAt))
+		assert.True(t, tx.UpdatedAt.Equal(occurredAt))
+	})
+
+	t.Run("create transaction persists explicit category and occurred fields", func(t *testing.T) {
+		occurredAt := time.Date(2026, time.March, 5, 9, 15, 0, 0, time.UTC)
+		categoryID := uuid.New()
+		sourceAccountID := "acc-category-expense"
+		tx, err := svc.Create(ctx, tenantID, userID, CreateTransactionInput{
+			Type:            models.TransactionTypeExpense,
+			Description:     "Categorized Expense",
+			Currency:        "HKD",
+			CategoryID:      &categoryID,
+			OccurredAt:      &occurredAt,
+			SourceAccountID: &sourceAccountID,
+			Legs: []CreateLegInput{
+				{
+					FromPartyType:   models.PartyTypeUser,
+					FromPartyUserID: &userID,
+					ToPartyType:     models.PartyTypeExternal,
+					ToPartyName:     "Vendor",
+					Amount:          decimal.NewFromInt(120),
+					Direction:       models.DirectionExpense,
+				},
+			},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, tx.CategoryID)
+		assert.Equal(t, categoryID, *tx.CategoryID)
+		assert.True(t, tx.OccurredAt.Equal(occurredAt))
+
+		stored, err := svc.GetByID(ctx, tenantID, tx.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.CategoryID)
+		assert.Equal(t, categoryID, *stored.CategoryID)
+		assert.True(t, stored.OccurredAt.Equal(occurredAt))
+	})
+
+	t.Run("expense does not auto-create journal entry", func(t *testing.T) {
 		journalClient.Clear()
+		sourceAccountID := "acc-no-autopost"
 
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Dinner",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Dinner",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -297,10 +420,7 @@ func TestCreateTransaction(t *testing.T) {
 		_, err := svc.Create(ctx, tenantID, userID, input)
 		require.NoError(t, err)
 
-		assert.Equal(t, 1, journalClient.GetCallCount())
-		entries := journalClient.GetEntries()
-		require.Len(t, entries, 1)
-		assert.Equal(t, "Dinner", entries[0].Description)
+		assert.Equal(t, 0, journalClient.GetCallCount())
 	})
 }
 
@@ -319,10 +439,12 @@ func TestGetByID(t *testing.T) {
 
 	t.Run("get existing transaction", func(t *testing.T) {
 		// Create a transaction first
+		sourceAccountID := "acc-get-expense"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Test Expense",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Test Expense",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -355,10 +477,12 @@ func TestListTransactions(t *testing.T) {
 	t.Run("list all transactions", func(t *testing.T) {
 		// Create multiple transactions
 		for i := 1; i <= 3; i++ {
+			sourceAccountID := fmt.Sprintf("acc-expense-%d", i)
 			input := CreateTransactionInput{
-				Type:        models.TransactionTypeExpense,
-				Description: "Expense " + string(rune('A'+i-1)),
-				Currency:    "HKD",
+				Type:            models.TransactionTypeExpense,
+				Description:     "Expense " + string(rune('A'+i-1)),
+				Currency:        "HKD",
+				SourceAccountID: &sourceAccountID,
 				Legs: []CreateLegInput{
 					{
 						FromPartyType:   models.PartyTypeUser,
@@ -382,21 +506,23 @@ func TestListTransactions(t *testing.T) {
 	t.Run("list transactions with date filter", func(t *testing.T) {
 		tenantID2 := uuid.New()
 		userID2 := uuid.New()
+		destinationAccountID := "acc-income-list"
 
 		now := time.Now()
 		// Create a transaction
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeIncome,
-			Description: "Recent Income",
-			Currency:    "HKD",
+			Type:                 models.TransactionTypeIncome,
+			Description:          "Recent Income",
+			Currency:             "HKD",
+			DestinationAccountID: &destinationAccountID,
 			Legs: []CreateLegInput{
 				{
-					FromPartyType:   models.PartyTypeExternal,
-					FromPartyName:   "Client",
-					ToPartyType:     models.PartyTypeUser,
-					ToPartyUserID:   &userID2,
-					Amount:          decimal.NewFromInt(5000),
-					Direction:       models.DirectionIncome,
+					FromPartyType: models.PartyTypeExternal,
+					FromPartyName: "Client",
+					ToPartyType:   models.PartyTypeUser,
+					ToPartyUserID: &userID2,
+					Amount:        decimal.NewFromInt(5000),
+					Direction:     models.DirectionIncome,
 				},
 			},
 		}
@@ -424,16 +550,18 @@ func TestListTransactions(t *testing.T) {
 }
 
 func TestCompleteTransaction(t *testing.T) {
-	svc, _, _, _ := newTestTransactionService()
-	ctx := context.Background()
+	svc, _, journalClient, _ := newTestTransactionService()
+	ctx := context.WithValue(context.Background(), "auth_token", "test-token")
 	tenantID := uuid.New()
 	userID := uuid.New()
 
 	t.Run("complete pending transaction", func(t *testing.T) {
+		sourceAccountID := "acc-expense-source"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Taxi",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Taxi",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -453,13 +581,28 @@ func TestCompleteTransaction(t *testing.T) {
 		completed, err := svc.Complete(ctx, tenantID, tx.ID)
 		require.NoError(t, err)
 		assert.Equal(t, models.TransactionStatusCompleted, completed.Status)
+		assert.Equal(t, 1, journalClient.GetCallCount())
+		require.NotNil(t, completed.CompletedAt)
+		require.NotNil(t, journalClient.lastEffect)
+		assert.Equal(t, tx.ID.String(), journalClient.lastEffect.TransactionID)
+		assert.Equal(t, "HKD", journalClient.lastEffect.Currency)
+		assert.Equal(t, sourceAccountID, journalClient.lastEffect.SourceAccountID)
+		require.NotNil(t, completed.Metadata)
+		require.NotNil(t, completed.JournalEntryID)
+		assert.Equal(t, fmt.Sprintf("journal-%s", tx.ID.String()), *completed.JournalEntryID)
+
+		var metadata map[string]string
+		require.NoError(t, json.Unmarshal([]byte(*completed.Metadata), &metadata))
+		assert.Equal(t, fmt.Sprintf("journal-%s", tx.ID.String()), metadata["journal_entry_id"])
 	})
 
 	t.Run("complete non-pending transaction", func(t *testing.T) {
+		sourceAccountID := "acc-complete-nonpending"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Already Completed",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Already Completed",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -484,19 +627,87 @@ func TestCompleteTransaction(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidTransaction)
 		assert.Contains(t, err.Error(), "not pending")
 	})
+
+	t.Run("journal failure keeps transaction pending", func(t *testing.T) {
+		journalClient.SetShouldFail(true)
+		defer journalClient.SetShouldFail(false)
+
+		metadata := `{"category_id":"cat-1","date":"2026-03-24"}`
+		sourceAccountID := "acc-posting-failure"
+		tx, err := svc.Create(ctx, tenantID, userID, CreateTransactionInput{
+			Type:            models.TransactionTypeExpense,
+			Description:     "Posting Failure",
+			Currency:        "HKD",
+			Metadata:        &metadata,
+			SourceAccountID: &sourceAccountID,
+			Legs: []CreateLegInput{
+				{
+					FromPartyType:   models.PartyTypeUser,
+					FromPartyUserID: &userID,
+					ToPartyType:     models.PartyTypeExternal,
+					ToPartyName:     "Vendor",
+					Amount:          decimal.NewFromInt(42),
+					Direction:       models.DirectionExpense,
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = svc.Complete(ctx, tenantID, tx.ID)
+		require.Error(t, err)
+
+		stored, err := svc.GetByID(ctx, tenantID, tx.ID)
+		require.NoError(t, err)
+		assert.Equal(t, models.TransactionStatusPending, stored.Status)
+		require.NotNil(t, stored.Metadata)
+		var metadataPayload map[string]string
+		require.NoError(t, json.Unmarshal([]byte(*stored.Metadata), &metadataPayload))
+		assert.Equal(t, "cat-1", metadataPayload["category_id"])
+		assert.Equal(t, "2026-03-24", metadataPayload["date"])
+		assert.Equal(t, sourceAccountID, metadataPayload["source_account_id"])
+		assert.Empty(t, metadataPayload["journal_entry_id"])
+	})
+
+	t.Run("expense completion fails when journal client is unavailable", func(t *testing.T) {
+		svcWithoutJournal := NewTransactionService(repository.NewMockTransactionRepository(), nil, NewMockRateClient(), zap.NewNop())
+
+		sourceAccountID := "acc-journal-unavailable"
+		tx, err := svcWithoutJournal.Create(ctx, tenantID, userID, CreateTransactionInput{
+			Type:            models.TransactionTypeExpense,
+			Description:     "Needs journal",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
+			Legs: []CreateLegInput{
+				{
+					FromPartyType:   models.PartyTypeUser,
+					FromPartyUserID: &userID,
+					ToPartyType:     models.PartyTypeExternal,
+					ToPartyName:     "Merchant",
+					Amount:          decimal.NewFromInt(18),
+					Direction:       models.DirectionExpense,
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = svcWithoutJournal.Complete(ctx, tenantID, tx.ID)
+		require.ErrorIs(t, err, ErrJournalUnavailable)
+	})
 }
 
 func TestCancelTransaction(t *testing.T) {
 	svc, _, _, _ := newTestTransactionService()
-	ctx := context.Background()
+	ctx := context.WithValue(context.Background(), "auth_token", "test-token")
 	tenantID := uuid.New()
 	userID := uuid.New()
 
 	t.Run("cancel pending transaction", func(t *testing.T) {
+		sourceAccountID := "acc-cancel-pending"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Cancellable",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Cancellable",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -518,10 +729,12 @@ func TestCancelTransaction(t *testing.T) {
 	})
 
 	t.Run("cancel completed transaction fails", func(t *testing.T) {
+		sourceAccountID := "acc-cancel-completed"
 		input := CreateTransactionInput{
-			Type:        models.TransactionTypeExpense,
-			Description: "Already Done",
-			Currency:    "HKD",
+			Type:            models.TransactionTypeExpense,
+			Description:     "Already Done",
+			Currency:        "HKD",
+			SourceAccountID: &sourceAccountID,
 			Legs: []CreateLegInput{
 				{
 					FromPartyType:   models.PartyTypeUser,
@@ -554,11 +767,12 @@ func TestCreateExpense(t *testing.T) {
 
 	t.Run("create expense successfully", func(t *testing.T) {
 		tx, err := svc.CreateExpense(ctx, tenantID, userID, CreateExpenseInput{
-			Description: "Coffee",
-			Amount:      decimal.NewFromInt(35),
-			Currency:    "HKD",
-			FromUserID:  userID,
-			ToExternal:  "Coffee Shop",
+			Description:     "Coffee",
+			Amount:          decimal.NewFromInt(35),
+			Currency:        "HKD",
+			FromUserID:      userID,
+			ToExternal:      "Coffee Shop",
+			SourceAccountID: "acc-expense-create",
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, tx)
@@ -576,11 +790,12 @@ func TestCreateIncome(t *testing.T) {
 
 	t.Run("create income successfully", func(t *testing.T) {
 		tx, err := svc.CreateIncome(ctx, tenantID, userID, CreateIncomeInput{
-			Description:  "Freelance work",
-			Amount:       decimal.NewFromInt(5000),
-			Currency:     "HKD",
-			ToUserID:     userID,
-			FromExternal: "Client Corp",
+			Description:          "Freelance work",
+			Amount:               decimal.NewFromInt(5000),
+			Currency:             "HKD",
+			ToUserID:             userID,
+			FromExternal:         "Client Corp",
+			DestinationAccountID: "acc-income-create",
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, tx)
@@ -591,7 +806,7 @@ func TestCreateIncome(t *testing.T) {
 }
 
 func TestCreateTransfer(t *testing.T) {
-	svc, _, _, _ := newTestTransactionService()
+	svc, _, journalClient, _ := newTestTransactionService()
 	ctx := context.Background()
 	tenantID := uuid.New()
 	fromUserID := uuid.New()
@@ -599,17 +814,92 @@ func TestCreateTransfer(t *testing.T) {
 
 	t.Run("create transfer successfully", func(t *testing.T) {
 		tx, err := svc.CreateTransfer(ctx, tenantID, fromUserID, CreateTransferInput{
-			Description: "Rent payment",
-			Amount:      decimal.NewFromInt(10000),
-			Currency:    "HKD",
-			FromUserID:  fromUserID,
-			ToUserID:    toUserID,
+			Description:          "Rent payment",
+			Amount:               decimal.NewFromInt(10000),
+			Currency:             "HKD",
+			FromUserID:           fromUserID,
+			ToUserID:             toUserID,
+			SourceAccountID:      "acc-source",
+			DestinationAccountID: "acc-destination",
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, tx)
 		assert.Equal(t, models.TransactionTypeTransfer, tx.Type)
+		assert.Equal(t, models.TransactionStatusCompleted, tx.Status)
 		assert.Len(t, tx.Legs, 1)
 		assert.Equal(t, decimal.NewFromInt(10000), tx.Legs[0].Amount)
+		assert.Equal(t, 1, journalClient.GetCallCount())
+	})
+}
+
+func TestBuildTransactionEffectAppliesSettlementOverrides(t *testing.T) {
+	sourceAccountID := "acc-source"
+	destinationAccountID := "acc-destination"
+
+	t.Run("expense posts settlement override into journal effect", func(t *testing.T) {
+		userID := uuid.New()
+		tenantID := uuid.New()
+		metadata := `{"source_amount":"624.50","source_currency":"HKD"}`
+
+		effect := buildTransactionEffect(&models.Transaction{
+			ID:              uuid.New(),
+			TenantID:        tenantID,
+			UserID:          userID,
+			Type:            models.TransactionTypeExpense,
+			Description:     "Foreign card expense",
+			SourceAccountID: &sourceAccountID,
+			Metadata:        &metadata,
+			OccurredAt:      time.Date(2026, time.March, 24, 8, 0, 0, 0, time.UTC),
+			Legs: []*models.Leg{
+				{
+					FromParty: models.Party{Type: models.PartyTypeUser, UserID: &userID},
+					ToParty:   models.Party{Type: models.PartyTypeExternal, Name: "Merchant"},
+					Amount:    decimal.RequireFromString("80"),
+					Currency:  "USD",
+					Direction: models.DirectionExpense,
+				},
+			},
+		})
+
+		require.NotNil(t, effect)
+		assert.Equal(t, "HKD", effect.Currency)
+		require.Len(t, effect.Legs, 1)
+		assert.True(t, effect.Legs[0].Amount.Equal(decimal.RequireFromString("624.5")))
+		assert.Nil(t, effect.DestinationAmount)
+		assert.Empty(t, effect.DestinationCurrency)
+	})
+
+	t.Run("transfer carries explicit destination override for fx posting", func(t *testing.T) {
+		userID := uuid.New()
+		tenantID := uuid.New()
+		metadata := `{"destination_amount":"780.00","destination_currency":"HKD"}`
+
+		effect := buildTransactionEffect(&models.Transaction{
+			ID:                   uuid.New(),
+			TenantID:             tenantID,
+			UserID:               userID,
+			Type:                 models.TransactionTypeTransfer,
+			Description:          "FX transfer",
+			SourceAccountID:      &sourceAccountID,
+			DestinationAccountID: &destinationAccountID,
+			Metadata:             &metadata,
+			OccurredAt:           time.Date(2026, time.March, 24, 8, 0, 0, 0, time.UTC),
+			Legs: []*models.Leg{
+				{
+					FromParty: models.Party{Type: models.PartyTypeUser, UserID: &userID},
+					ToParty:   models.Party{Type: models.PartyTypeUser, UserID: &userID},
+					Amount:    decimal.RequireFromString("100"),
+					Currency:  "USD",
+					Direction: models.DirectionExpense,
+				},
+			},
+		})
+
+		require.NotNil(t, effect)
+		assert.Equal(t, "USD", effect.Currency)
+		require.NotNil(t, effect.DestinationAmount)
+		assert.True(t, effect.DestinationAmount.Equal(decimal.RequireFromString("780")))
+		assert.Equal(t, "HKD", effect.DestinationCurrency)
 	})
 }
 
@@ -628,12 +918,12 @@ func TestCreateAASplit(t *testing.T) {
 		splitAmount := decimal.NewFromInt(100)
 
 		tx, err := svc.CreateAASplit(ctx, tenantID, payerID, CreateAASplitInput{
-			Description:  "Dinner split",
-			TotalAmount:  totalAmount,
-			Currency:     "HKD",
-			PayerUserID:  payerID,
-			SplitUsers:   []uuid.UUID{splitUser1ID, splitUser2ID},
-			SplitAmount:  splitAmount,
+			Description: "Dinner split",
+			TotalAmount: totalAmount,
+			Currency:    "HKD",
+			PayerUserID: payerID,
+			SplitUsers:  []uuid.UUID{splitUser1ID, splitUser2ID},
+			SplitAmount: splitAmount,
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, tx)
@@ -641,8 +931,7 @@ func TestCreateAASplit(t *testing.T) {
 		// 1 leg for payer to external + 2 legs for split users to payer = 3 legs
 		assert.Len(t, tx.Legs, 3)
 
-		// Verify journal entry was created
-		assert.Equal(t, 1, journalClient.GetCallCount())
+		assert.Equal(t, 0, journalClient.GetCallCount())
 	})
 
 	t.Run("aa split creates receivable legs", func(t *testing.T) {
@@ -650,12 +939,12 @@ func TestCreateAASplit(t *testing.T) {
 		splitAmount := decimal.NewFromInt(200)
 
 		tx, err := svc.CreateAASplit(ctx, tenantID, payerID, CreateAASplitInput{
-			Description:  "Lunch split",
-			TotalAmount:  totalAmount,
-			Currency:     "HKD",
-			PayerUserID:  payerID,
-			SplitUsers:   []uuid.UUID{splitUser1ID, splitUser2ID},
-			SplitAmount:  splitAmount,
+			Description: "Lunch split",
+			TotalAmount: totalAmount,
+			Currency:    "HKD",
+			PayerUserID: payerID,
+			SplitUsers:  []uuid.UUID{splitUser1ID, splitUser2ID},
+			SplitAmount: splitAmount,
 		})
 		require.NoError(t, err)
 
@@ -725,17 +1014,17 @@ func TestGetBalance(t *testing.T) {
 		otherUserID := uuid.New()
 		txID := uuid.New()
 		repo.Create(ctx, &models.Transaction{
-			ID:       txID,
-			TenantID: tenantID,
-			UserID:   userID,
-			Type:     models.TransactionTypeAASplit,
-			Status:   models.TransactionStatusPending,
+			ID:        txID,
+			TenantID:  tenantID,
+			UserID:    userID,
+			Type:      models.TransactionTypeAASplit,
+			Status:    models.TransactionStatusPending,
 			CreatedAt: time.Now(),
 		})
 		repo.AddLeg(txID, &models.Leg{
 			TransactionID: txID,
 			FromParty:     models.Party{Type: models.PartyTypeUser, UserID: &otherUserID}, // other user pays
-			ToParty:       models.Party{Type: models.PartyTypeUser, UserID: &userID},     // current user receives
+			ToParty:       models.Party{Type: models.PartyTypeUser, UserID: &userID},      // current user receives
 			Amount:        decimal.NewFromInt(200),
 			Direction:     models.DirectionReceivable,
 			CreatedAt:     time.Now(),
@@ -744,99 +1033,5 @@ func TestGetBalance(t *testing.T) {
 		balance, err := svc.GetBalance(ctx, tenantID, userID)
 		require.NoError(t, err)
 		assert.Equal(t, decimal.NewFromInt(200), balance)
-	})
-}
-
-func TestMapLegToAccount(t *testing.T) {
-	svc, _, _, _ := newTestTransactionService()
-
-	tests := []struct {
-		name     string
-		leg      *models.Leg
-		wantType models.AccountType
-		wantDir  string
-	}{
-		{
-			name: "expense maps to expense account with debit",
-			leg: &models.Leg{
-				Direction: models.DirectionExpense,
-			},
-			wantType: models.AccountTypeExpense,
-			wantDir:  "DEBIT",
-		},
-		{
-			name: "income maps to income account with credit",
-			leg: &models.Leg{
-				Direction: models.DirectionIncome,
-			},
-			wantType: models.AccountTypeIncome,
-			wantDir:  "CREDIT",
-		},
-		{
-			name: "receivable maps to asset account with debit",
-			leg: &models.Leg{
-				Direction: models.DirectionReceivable,
-			},
-			wantType: models.AccountTypeAsset,
-			wantDir:  "DEBIT",
-		},
-		{
-			name: "payable maps to liability account with credit",
-			leg: &models.Leg{
-				Direction: models.DirectionPayable,
-			},
-			wantType: models.AccountTypeLiability,
-			wantDir:  "CREDIT",
-		},
-		{
-			name: "waive maps to expense account with debit",
-			leg: &models.Leg{
-				Direction: models.DirectionWaive,
-			},
-			wantType: models.AccountTypeExpense,
-			wantDir:  "DEBIT",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			accountType, direction := svc.mapLegToAccount(tt.leg)
-			assert.Equal(t, tt.wantType, accountType)
-			assert.Equal(t, tt.wantDir, direction)
-		})
-	}
-}
-
-func TestBuildJournalEntry(t *testing.T) {
-	svc, _, _, _ := newTestTransactionService()
-	tenantID := uuid.New()
-	userID := uuid.New()
-
-	t.Run("build journal entry for expense", func(t *testing.T) {
-		tx := &models.Transaction{
-			ID:          uuid.New(),
-			TenantID:    tenantID,
-			UserID:      userID,
-			Type:        models.TransactionTypeExpense,
-			Description: "Test Expense",
-			CreatedAt:   time.Now(),
-			Legs: []*models.Leg{
-				{
-					ID:            uuid.New(),
-					TransactionID: uuid.New(),
-					Amount:        decimal.NewFromInt(100),
-					Direction:     models.DirectionExpense,
-					CreatedAt:     time.Now(),
-				},
-			},
-		}
-
-		entry, err := svc.buildJournalEntry(tx, "HKD")
-		require.NoError(t, err)
-		assert.NotNil(t, entry)
-		assert.Equal(t, "Test Expense", entry.Description)
-		assert.Len(t, entry.Lines, 1)
-		assert.Equal(t, decimal.NewFromInt(100), entry.Lines[0].Amount)
-		assert.Equal(t, "HKD", entry.Lines[0].Currency)
 	})
 }

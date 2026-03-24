@@ -47,7 +47,7 @@ func NewStaticProviderWithCurrencies(name string, ttl time.Duration, rates map[s
 	}
 	currencySet := make(map[string]bool)
 	for _, c := range currencies {
-		currencySet[c] = true
+		currencySet[strings.ToUpper(c)] = true
 	}
 	return &StaticProvider{
 		name:       name,
@@ -85,6 +85,8 @@ func NewStaticProviderFromConfig(name string, config map[string]interface{}) (*S
 				currencies = append(currencies, s)
 			}
 		}
+	} else if currList, ok := config["currencies"].([]string); ok {
+		currencies = append(currencies, currList...)
 	} else if currMap, ok := config["currencies"].(map[string]interface{}); ok {
 		for c := range currMap {
 			currencies = append(currencies, c)
@@ -97,9 +99,9 @@ func NewStaticProviderFromConfig(name string, config map[string]interface{}) (*S
 	return NewStaticProvider(name, ttl, rates), nil
 }
 
-func (p *StaticProvider) Name() string        { return p.name }
-func (p *StaticProvider) Type() string        { return "static" }
-func (p *StaticProvider) TTL() time.Duration  { return p.ttl }
+func (p *StaticProvider) Name() string       { return p.name }
+func (p *StaticProvider) Type() string       { return "static" }
+func (p *StaticProvider) TTL() time.Duration { return p.ttl }
 
 func (p *StaticProvider) SupportedPairs() [][2]string {
 	return p.pairs
@@ -108,6 +110,8 @@ func (p *StaticProvider) SupportedPairs() [][2]string {
 func (p *StaticProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	base = strings.ToUpper(base)
+	quote = strings.ToUpper(quote)
 
 	// Check currency whitelist
 	if p.currencies != nil {
@@ -144,7 +148,7 @@ func (p *StaticProvider) GetRate(ctx context.Context, base, quote string) (*Rate
 func (p *StaticProvider) GetRateMap() map[string]float64 {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	
+
 	result := make(map[string]float64)
 	for k, v := range p.rates {
 		result[k] = v

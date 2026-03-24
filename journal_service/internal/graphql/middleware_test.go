@@ -51,6 +51,8 @@ func TestParseJWT(t *testing.T) {
 			RegisteredClaims: jwt.RegisteredClaims{
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 				IssuedAt:  jwt.NewNumericDate(time.Now()),
+				Issuer:    defaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{defaultJWTAudience},
 			},
 		}
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -75,6 +77,8 @@ func TestParseJWT(t *testing.T) {
 			TenantID: "test-tenant",
 			RegisteredClaims: jwt.RegisteredClaims{
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+				Issuer:    defaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{defaultJWTAudience},
 			},
 		}
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -93,6 +97,8 @@ func TestParseJWT(t *testing.T) {
 			RegisteredClaims: jwt.RegisteredClaims{
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
 				IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+				Issuer:    defaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{defaultJWTAudience},
 			},
 		}
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -112,6 +118,8 @@ func TestAuthMiddleware(t *testing.T) {
 			TenantID: "jwt-tenant",
 			RegisteredClaims: jwt.RegisteredClaims{
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+				Issuer:    defaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{defaultJWTAudience},
 			},
 		}
 		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

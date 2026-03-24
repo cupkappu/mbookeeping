@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,13 +61,14 @@ func (r *JournalEntryRepository) CreateLine(ctx context.Context, line *models.Jo
 	}
 
 	query := fmt.Sprintf(`
-		INSERT INTO %s (id, entry_id, account_id, direction, amount, currency, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO %s (id, entry_id, tenant_id, account_id, direction, amount, currency, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 	`, r.linesTable())
 
 	return r.repo.DB().Exec(ctx, query,
 		line.ID,
 		line.EntryID,
+		r.repo.TenantID(),
 		line.AccountID,
 		string(line.Direction),
 		line.Amount.String(),
@@ -90,6 +92,9 @@ func (r *JournalEntryRepository) GetByID(ctx context.Context, id string) (*model
 		&status, &entry.DrTotal, &entry.CrTotal, &entry.CreatedAt, &entry.UpdatedAt,
 	)
 	if err != nil {
+		if isNoRowsError(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 
@@ -206,4 +211,13 @@ func (r *JournalEntryRepository) Update(ctx context.Context, entry *models.Journ
 		entry.CreatedAt,
 		entry.UpdatedAt,
 	)
+}
+
+func isNoRowsError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	message := strings.ToLower(err.Error())
+	return message == "sql: no rows in result set" || strings.Contains(message, "no rows")
 }

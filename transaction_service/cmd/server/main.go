@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 	"github.com/mbookeeping/transaction_service/internal/config"
 	"github.com/mbookeeping/transaction_service/internal/repository"
 	"github.com/mbookeeping/transaction_service/internal/service"
-	"github.com/mbookeeping/pkg/security"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -79,8 +79,15 @@ func main() {
 
 	// Initialize journal client
 	var journalClient service.JournalClient
-	if cfg.Journal.GRPCAddr != "" {
-		journalClient, err = client.NewJournalClient(cfg.Journal.GRPCAddr)
+	journalEndpoint := strings.TrimSpace(os.Getenv("JOURNAL_GRPC_ADDR"))
+	if journalEndpoint == "" {
+		journalEndpoint = strings.TrimSpace(os.Getenv("JOURNAL_HTTP_ADDR"))
+	}
+	if journalEndpoint == "" {
+		journalEndpoint = strings.TrimSpace(cfg.Journal.GRPCAddr)
+	}
+	if journalEndpoint != "" {
+		journalClient, err = client.NewJournalClient(journalEndpoint)
 		if err != nil {
 			logger.Warn("failed to connect to journal service, continuing without journal integration", zap.Error(err))
 		}
@@ -98,6 +105,12 @@ func main() {
 	// Initialize service with real clients
 	txService := service.NewTransactionService(txRepo, journalClient, rateClient, logger)
 
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		logger.Fatal("JWT_SECRET environment variable is required")
+	}
+	httpJWTValidator := rest.NewJWTValidator(jwtSecret)
+
 	// Initialize REST handler
 	restHandler := rest.NewHandler(txService)
 
@@ -107,8 +120,15 @@ func main() {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 
-	// Register REST routes
-	restHandler.RegisterRoutes(r)
+	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"healthy"}`))
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(httpJWTValidator.JWTAuthMiddleware)
+		restHandler.RegisterRoutes(r)
+	})
 
 	// Start REST server in a goroutine
 	restAddr := fmt.Sprintf(":%d", cfg.App.HTTPPort)
@@ -126,21 +146,10 @@ func main() {
 		}
 	}()
 
-	// Initialize JWT auth
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		logger.Fatal("JWT_SECRET environment variable is required")
-	}
-	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
-	if err != nil {
-		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
-	}
-	authInterceptor := security.NewAuthInterceptor(jwtManager, nil)
-
 	// Initialize gRPC server with auth interceptor
 	grpcServer := grpc.NewServer(
-		grpc.UnaryInterceptor(authInterceptor.Unary()),
-		grpc.StreamInterceptor(authInterceptor.Stream()),
+		grpc.UnaryInterceptor(grpchandler.UnaryAuthInterceptor(jwtSecret)),
+		grpc.StreamInterceptor(grpchandler.StreamAuthInterceptor(jwtSecret)),
 	)
 
 	// Register transaction service

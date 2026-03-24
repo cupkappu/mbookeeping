@@ -3,7 +3,11 @@ package rest
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/mail"
+	"regexp"
+	"strings"
 
 	"identity_service/internal/models"
 	"identity_service/internal/repository"
@@ -78,7 +82,9 @@ type AuthResponse struct {
 
 // UpdateProfileRequest represents a profile update request
 type UpdateProfileRequest struct {
-	Email string `json:"email"`
+	Email             string `json:"email"`
+	Name              string `json:"name"`
+	PreferredCurrency string `json:"preferred_currency"`
 }
 
 // ChangePasswordRequest represents a password change request
@@ -92,21 +98,41 @@ type ErrorResponse struct {
 	Error string `json:"error"`
 }
 
+const maxJSONBodyBytes = 1 << 20
+
 // Register handles user registration
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+
+	req.Email = normalizeEmail(req.Email)
+	req.TenantName = strings.TrimSpace(req.TenantName)
 
 	if req.Email == "" || req.Password == "" {
 		h.writeError(w, http.StatusBadRequest, "email and password are required")
 		return
 	}
+	if !isValidEmail(req.Email) {
+		h.writeError(w, http.StatusBadRequest, "email is invalid")
+		return
+	}
 
 	if err := validatePassword(req.Password); err != nil {
 		h.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	existingUser, err := h.userRepo.GetByEmail(req.Email)
+	if err != nil && !errors.Is(err, repository.ErrUserNotFound) {
+		h.logger.Error("failed to check existing user", zap.Error(err))
+		h.writeError(w, http.StatusInternalServerError, "failed to register user")
+		return
+	}
+	if existingUser != nil {
+		h.writeError(w, http.StatusConflict, "email already in use")
 		return
 	}
 
@@ -152,11 +178,13 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 	h.writeJSON(w, http.StatusCreated, AuthResponse{
 		User: map[string]interface{}{
-			"id":        user.ID,
-			"tenant_id": user.TenantID,
-			"email":     user.Email,
-			"status":    user.Status,
-			"created_at": user.CreatedAt,
+			"id":                 user.ID,
+			"tenant_id":          user.TenantID,
+			"email":              user.Email,
+			"name":               user.Name,
+			"preferred_currency": user.PreferredCurrency,
+			"status":             user.Status,
+			"created_at":         user.CreatedAt,
 		},
 		Token: token,
 	})
@@ -165,10 +193,12 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 // Login handles user login
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+
+	req.Email = normalizeEmail(req.Email)
 
 	if req.Email == "" || req.Password == "" {
 		h.writeError(w, http.StatusBadRequest, "email and password are required")
@@ -207,11 +237,13 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	h.writeJSON(w, http.StatusOK, AuthResponse{
 		User: map[string]interface{}{
-			"id":        user.ID,
-			"tenant_id": user.TenantID,
-			"email":     user.Email,
-			"status":    user.Status,
-			"created_at": user.CreatedAt,
+			"id":                 user.ID,
+			"tenant_id":          user.TenantID,
+			"email":              user.Email,
+			"name":               user.Name,
+			"preferred_currency": user.PreferredCurrency,
+			"status":             user.Status,
+			"created_at":         user.CreatedAt,
 		},
 		Token: token,
 	})
@@ -226,11 +258,13 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{
-		"id":         user.ID,
-		"tenant_id":  user.TenantID,
-		"email":      user.Email,
-		"status":     user.Status,
-		"created_at": user.CreatedAt,
+		"id":                 user.ID,
+		"tenant_id":          user.TenantID,
+		"email":              user.Email,
+		"name":               user.Name,
+		"preferred_currency": user.PreferredCurrency,
+		"status":             user.Status,
+		"created_at":         user.CreatedAt,
 	})
 }
 
@@ -243,13 +277,32 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req UpdateProfileRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
+	req.Email = normalizeEmail(req.Email)
+	req.Name = strings.TrimSpace(req.Name)
+	req.PreferredCurrency = strings.ToUpper(strings.TrimSpace(req.PreferredCurrency))
+
 	if req.Email == "" {
 		h.writeError(w, http.StatusBadRequest, "email is required")
+		return
+	}
+	if !isValidEmail(req.Email) {
+		h.writeError(w, http.StatusBadRequest, "email is invalid")
+		return
+	}
+	if len(req.Name) > 255 {
+		h.writeError(w, http.StatusBadRequest, "name must be at most 255 characters")
+		return
+	}
+	if req.PreferredCurrency == "" {
+		req.PreferredCurrency = "HKD"
+	}
+	if !isValidCurrencyCode(req.PreferredCurrency) {
+		h.writeError(w, http.StatusBadRequest, "preferred_currency must be a 3-letter uppercase code")
 		return
 	}
 
@@ -269,6 +322,8 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	// Update user
 	user.Email = req.Email
+	user.Name = req.Name
+	user.PreferredCurrency = req.PreferredCurrency
 	if err := h.userRepo.Update(user); err != nil {
 		h.logger.Error("failed to update user", zap.Error(err))
 		h.writeError(w, http.StatusInternalServerError, "failed to update profile")
@@ -278,11 +333,13 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("profile updated", zap.String("user_id", user.ID))
 
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{
-		"id":         user.ID,
-		"tenant_id":  user.TenantID,
-		"email":      user.Email,
-		"status":     user.Status,
-		"created_at": user.CreatedAt,
+		"id":                 user.ID,
+		"tenant_id":          user.TenantID,
+		"email":              user.Email,
+		"name":               user.Name,
+		"preferred_currency": user.PreferredCurrency,
+		"status":             user.Status,
+		"created_at":         user.CreatedAt,
 	})
 }
 
@@ -295,7 +352,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req ChangePasswordRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -343,7 +400,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 // ValidateToken validates a JWT token
 func (h *Handler) ValidateToken(w http.ResponseWriter, r *http.Request) {
 	var req TokenRequest
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		h.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -351,8 +408,8 @@ func (h *Handler) ValidateToken(w http.ResponseWriter, r *http.Request) {
 	claims, err := h.jwtService.ValidateToken(req.Token)
 	if err != nil {
 		h.writeJSON(w, http.StatusOK, map[string]interface{}{
-			"valid":  false,
-			"error":  err.Error(),
+			"valid": false,
+			"error": err.Error(),
 		})
 		return
 	}
@@ -375,8 +432,20 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions
-func decodeJSON(r *http.Request, v interface{}) error {
-	return json.NewDecoder(r.Body).Decode(v)
+func decodeJSON(w http.ResponseWriter, r *http.Request, v interface{}) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(v); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("request body must contain a single JSON object")
+	}
+
+	return nil
 }
 
 // getCurrentUser extracts and validates the token, returning the current user
@@ -415,6 +484,9 @@ func (h *Handler) handleAuthError(w http.ResponseWriter, err error) {
 
 func (h *Handler) writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }
@@ -429,6 +501,10 @@ func extractToken(r *http.Request) string {
 		return auth[7:]
 	}
 	return ""
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 // validatePassword checks password strength
@@ -452,4 +528,15 @@ func validatePassword(password string) error {
 		return errors.New("password must contain uppercase, lowercase, and digit")
 	}
 	return nil
+}
+
+var currencyCodeRegex = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func isValidCurrencyCode(code string) bool {
+	return currencyCodeRegex.MatchString(code)
+}
+
+func isValidEmail(email string) bool {
+	parsed, err := mail.ParseAddress(email)
+	return err == nil && parsed.Address == email
 }

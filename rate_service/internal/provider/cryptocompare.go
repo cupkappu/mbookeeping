@@ -16,7 +16,7 @@ type CryptoCompareProvider struct {
 	name       string
 	ttl        time.Duration
 	client     *http.Client
-	rateCache  map[string]float64
+	rateCache  map[string]timedRateCacheEntry
 	currencies map[string]bool
 	mu         sync.RWMutex
 }
@@ -27,7 +27,7 @@ func NewCryptoCompareProvider(name string, ttl time.Duration) *CryptoCompareProv
 		name:       name,
 		ttl:        ttl,
 		client:     &http.Client{Timeout: 30 * time.Second},
-		rateCache:  make(map[string]float64),
+		rateCache:  make(map[string]timedRateCacheEntry),
 		currencies: nil,
 	}
 }
@@ -36,13 +36,13 @@ func NewCryptoCompareProvider(name string, ttl time.Duration) *CryptoCompareProv
 func NewCryptoCompareProviderWithCurrencies(name string, ttl time.Duration, currencies []string) *CryptoCompareProvider {
 	currencySet := make(map[string]bool)
 	for _, c := range currencies {
-		currencySet[c] = true
+		currencySet[strings.ToUpper(c)] = true
 	}
 	return &CryptoCompareProvider{
 		name:       name,
 		ttl:        ttl,
 		client:     &http.Client{Timeout: 30 * time.Second},
-		rateCache:  make(map[string]float64),
+		rateCache:  make(map[string]timedRateCacheEntry),
 		currencies: currencySet,
 	}
 }
@@ -62,6 +62,8 @@ func NewCryptoCompareProviderFromConfig(name string, config map[string]interface
 				currencies = append(currencies, s)
 			}
 		}
+	} else if currList, ok := config["currencies"].([]string); ok {
+		currencies = append(currencies, currList...)
 	} else if currMap, ok := config["currencies"].(map[string]interface{}); ok {
 		for c := range currMap {
 			currencies = append(currencies, c)
@@ -89,6 +91,9 @@ func (p *CryptoCompareProvider) SupportedPairs() [][2]string {
 
 // GetRate fetches the exchange rate from CryptoCompare API.
 func (p *CryptoCompareProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
+	base = strings.ToUpper(base)
+	quote = strings.ToUpper(quote)
+
 	// Check currency whitelist
 	p.mu.RLock()
 	if p.currencies != nil {
@@ -103,17 +108,25 @@ func (p *CryptoCompareProvider) GetRate(ctx context.Context, base, quote string)
 	}
 
 	// Check cache first
-	if rate, ok := p.rateCache[base+"_"+quote]; ok {
+	cacheKey := base + "_" + quote
+	if cached, ok := p.rateCache[cacheKey]; ok {
+		if time.Now().Before(cached.ExpiresAt) {
+			p.mu.RUnlock()
+			return &Rate{
+				Base:      base,
+				Quote:     quote,
+				Value:     cached.Value,
+				Source:    p.name,
+				UpdatedAt: time.Now(),
+			}, nil
+		}
 		p.mu.RUnlock()
-		return &Rate{
-			Base:      base,
-			Quote:     quote,
-			Value:     rate,
-			Source:    p.name,
-			UpdatedAt: time.Now(),
-		}, nil
+		p.mu.Lock()
+		delete(p.rateCache, cacheKey)
+		p.mu.Unlock()
+	} else {
+		p.mu.RUnlock()
 	}
-	p.mu.RUnlock()
 
 	// Fetch from API
 	rate, err := p.fetchFromAPI(ctx, base, quote)
@@ -123,7 +136,10 @@ func (p *CryptoCompareProvider) GetRate(ctx context.Context, base, quote string)
 
 	// Update cache
 	p.mu.Lock()
-	p.rateCache[base+"_"+quote] = rate
+	p.rateCache[cacheKey] = timedRateCacheEntry{
+		Value:     rate,
+		ExpiresAt: time.Now().Add(p.ttl),
+	}
 	p.mu.Unlock()
 
 	return &Rate{
@@ -166,8 +182,7 @@ func (p *CryptoCompareProvider) fetchFromAPI(ctx context.Context, base, quote st
 		return 0, fmt.Errorf("parse response: %w", err)
 	}
 
-	baseUpper := strings.ToUpper(base)
-	if rates, ok := data[baseUpper]; ok {
+	if rates, ok := data[base]; ok {
 		if rate, ok := rates[quote]; ok {
 			return rate, nil
 		}

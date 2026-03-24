@@ -80,7 +80,7 @@ func (r *TenantRepository) createTenantDatabase(ctx context.Context, tenantID st
 			updated_at DateTime64(3)
 		) ENGINE = ReplacingMergeTree(updated_at)
 		ORDER BY (tenant_id, code)
-		PRIMARY KEY (tenant_id, id)
+		PRIMARY KEY (tenant_id, code)
 	`, accountsTable)); err != nil {
 		return fmt.Errorf("failed to create accounts table: %w", err)
 	}
@@ -100,7 +100,7 @@ func (r *TenantRepository) createTenantDatabase(ctx context.Context, tenantID st
 			updated_at DateTime64(3)
 		) ENGINE = ReplacingMergeTree(updated_at)
 		ORDER BY (tenant_id, date, id)
-		PRIMARY KEY (tenant_id, id)
+		PRIMARY KEY (tenant_id, date, id)
 	`, entriesTable)); err != nil {
 		return fmt.Errorf("failed to create journal_entries table: %w", err)
 	}
@@ -111,6 +111,7 @@ func (r *TenantRepository) createTenantDatabase(ctx context.Context, tenantID st
 		CREATE TABLE IF NOT EXISTS %s (
 			id String,
 			entry_id String,
+			tenant_id String,
 			account_id String,
 			direction String,
 			amount Decimal(18, 4),
@@ -118,7 +119,7 @@ func (r *TenantRepository) createTenantDatabase(ctx context.Context, tenantID st
 			created_at DateTime64(3)
 		) ENGINE = ReplacingMergeTree(created_at)
 		ORDER BY (entry_id, id)
-		PRIMARY KEY (id)
+		PRIMARY KEY (entry_id, id)
 	`, linesTable)); err != nil {
 		return fmt.Errorf("failed to create journal_lines table: %w", err)
 	}

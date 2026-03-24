@@ -39,7 +39,10 @@ type MutationResolver struct {
 }
 
 func (r *MutationResolver) CreateTenant(ctx context.Context, name string) (*models.Tenant, error) {
-	tenant := &models.Tenant{Name: name}
+	tenant := &models.Tenant{
+		ID:   GetTenantID(ctx),
+		Name: name,
+	}
 	if err := r.tenantRepo.Create(ctx, tenant); err != nil {
 		return nil, err
 	}

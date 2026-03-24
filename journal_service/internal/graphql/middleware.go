@@ -12,6 +12,11 @@ type contextKey string
 
 const TenantIDKey contextKey = "tenantID"
 
+const (
+	defaultJWTIssuer   = "identity_service"
+	defaultJWTAudience = "accounting_services"
+)
+
 // Claims represents the JWT claims structure
 type Claims struct {
 	TenantID string `json:"tenant_id"`
@@ -71,7 +76,7 @@ func parseJWT(token, secret string) (string, error) {
 			return nil, jwt.ErrSignatureInvalid
 		}
 		return []byte(secret), nil
-	})
+	}, jwt.WithAudience(defaultJWTAudience), jwt.WithIssuer(defaultJWTIssuer))
 
 	if err != nil {
 		return "", err
@@ -93,4 +98,3 @@ func ParseJWT(token, secret string) (string, error) {
 func GetTenantIDContext(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, TenantIDKey, tenantID)
 }
-

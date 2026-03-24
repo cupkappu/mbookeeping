@@ -73,6 +73,12 @@ func Load(path string) (*Config, error) {
 	if name := os.Getenv("DB_NAME"); name != "" {
 		cfg.Database.Name = name
 	}
+	if prefix := os.Getenv("DB_TABLE_PREFIX"); prefix != "" {
+		cfg.Database.TablePrefix = prefix
+	}
+	if secret := os.Getenv("JWT_SECRET"); secret != "" {
+		cfg.Auth.JWTSecret = secret
+	}
 
 	// Set defaults
 	if cfg.Database.MaxOpenConns == 0 {

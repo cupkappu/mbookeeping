@@ -13,7 +13,9 @@ func TestLoad(t *testing.T) {
 	t.Run("loads config from valid YAML file", func(t *testing.T) {
 		// Save and clear env vars that might affect the test
 		originalJWT := os.Getenv("JWT_SECRET")
+		originalAppPort := os.Getenv("APP_PORT")
 		os.Unsetenv("JWT_SECRET")
+		os.Unsetenv("APP_PORT")
 
 		// Create a temporary config file
 		content := `
@@ -52,7 +54,7 @@ rateService:
 		require.NoError(t, err)
 		assert.NotNil(t, cfg)
 		assert.Equal(t, "0.0.0.0", cfg.App.Host)
-		assert.Equal(t, 8081, cfg.App.Port)
+		assert.Equal(t, 8080, cfg.App.Port)
 		assert.Equal(t, "test", cfg.App.Env)
 		assert.Equal(t, "localhost", cfg.ClickHouse.Host)
 		assert.Equal(t, 9000, cfg.ClickHouse.Port)
@@ -64,6 +66,9 @@ rateService:
 		assert.Equal(t, 3, cfg.RateService.RetryCount)
 
 		// Restore env var
+		if originalAppPort != "" {
+			os.Setenv("APP_PORT", originalAppPort)
+		}
 		if originalJWT != "" {
 			os.Setenv("JWT_SECRET", originalJWT)
 		}

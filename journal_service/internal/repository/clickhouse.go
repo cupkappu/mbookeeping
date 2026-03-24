@@ -14,20 +14,8 @@ type ClickHouseRepo struct {
 }
 
 func NewClickHouseRepo(cfg *config.ClickHouseConfig, tenantID string) (*ClickHouseRepo, error) {
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: []string{fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)},
-		Auth: clickhouse.Auth{
-			Database: cfg.Database,
-			Username: cfg.Username,
-			Password: cfg.Password,
-		},
-		DialTimeout: cfg.DialTimeout,
-	})
+	conn, err := openClickHouseConn(cfg, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to clickhouse: %w", err)
-	}
-
-	if err := conn.Ping(context.Background()); err != nil {
 		return nil, fmt.Errorf("failed to ping clickhouse: %w", err)
 	}
 

@@ -16,6 +16,8 @@ type TransactionRepositoryInterface interface {
 	GetByID(ctx context.Context, tenantID, id uuid.UUID) (*models.Transaction, error)
 	List(ctx context.Context, tenantID uuid.UUID, from, to *time.Time) ([]*models.Transaction, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status models.TransactionStatus) error
+	UpdateMetadata(ctx context.Context, id uuid.UUID, metadata *string) error
+	UpdateCompletion(ctx context.Context, id uuid.UUID, completedAt time.Time, journalEntryID *string, metadata *string) error
 	GetBalanceByUser(ctx context.Context, tenantID, userID uuid.UUID) (decimal.Decimal, error)
 }
 
@@ -81,8 +83,12 @@ func (m *MockTransactionRepository) List(ctx context.Context, tenantID uuid.UUID
 	var result []*models.Transaction
 	for _, tx := range m.transactions {
 		if tx.TenantID == tenantID {
-			if from == nil || tx.CreatedAt.After(*from) || tx.CreatedAt.Equal(*from) {
-				if to == nil || tx.CreatedAt.Before(*to) || tx.CreatedAt.Equal(*to) {
+			anchor := tx.OccurredAt
+			if anchor.IsZero() {
+				anchor = tx.CreatedAt
+			}
+			if from == nil || anchor.After(*from) || anchor.Equal(*from) {
+				if to == nil || anchor.Before(*to) || anchor.Equal(*to) {
 					tx.Legs = m.legs[tx.ID.String()]
 					result = append(result, tx)
 				}
@@ -98,6 +104,31 @@ func (m *MockTransactionRepository) UpdateStatus(ctx context.Context, id uuid.UU
 
 	if tx, exists := m.transactions[id.String()]; exists {
 		tx.Status = status
+	}
+	return nil
+}
+
+func (m *MockTransactionRepository) UpdateMetadata(ctx context.Context, id uuid.UUID, metadata *string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if tx, exists := m.transactions[id.String()]; exists {
+		tx.Metadata = metadata
+		tx.UpdatedAt = time.Now()
+	}
+	return nil
+}
+
+func (m *MockTransactionRepository) UpdateCompletion(ctx context.Context, id uuid.UUID, completedAt time.Time, journalEntryID *string, metadata *string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if tx, exists := m.transactions[id.String()]; exists {
+		tx.Status = models.TransactionStatusCompleted
+		tx.CompletedAt = &completedAt
+		tx.JournalEntryID = journalEntryID
+		tx.Metadata = metadata
+		tx.UpdatedAt = completedAt
 	}
 	return nil
 }

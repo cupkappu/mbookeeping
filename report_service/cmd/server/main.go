@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,6 +30,9 @@ func main() {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
+	}
+	if strings.TrimSpace(cfg.JWT.Secret) == "" {
+		log.Fatalf("JWT secret is required")
 	}
 
 	// Initialize logger
@@ -117,5 +121,3 @@ func main() {
 
 	logger.Info("server exited")
 }
-
-

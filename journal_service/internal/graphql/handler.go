@@ -323,11 +323,28 @@ func (h *Handler) executeCreateAccountMutation(ctx context.Context, vars map[str
 		return nil, fmt.Errorf("input is required")
 	}
 
+	code, err := getRequiredStringField(inputMap, "code")
+	if err != nil {
+		return nil, err
+	}
+	name, err := getRequiredStringField(inputMap, "name")
+	if err != nil {
+		return nil, err
+	}
+	accountType, err := getRequiredStringField(inputMap, "type")
+	if err != nil {
+		return nil, err
+	}
+	currency, err := getRequiredStringField(inputMap, "currency")
+	if err != nil {
+		return nil, err
+	}
+
 	input := service.CreateAccountInput{
-		Code:     inputMap["code"].(string),
-		Name:     inputMap["name"].(string),
-		Type:     models.AccountType(inputMap["type"].(string)),
-		Currency: inputMap["currency"].(string),
+		Code:     code,
+		Name:     name,
+		Type:     models.AccountType(accountType),
+		Currency: currency,
 	}
 
 	account, err := h.resolver.accountSvc.Create(ctx, GetTenantID(ctx), input)
@@ -350,13 +367,16 @@ func (h *Handler) executeUpdateAccountMutation(ctx context.Context, vars map[str
 	}
 
 	input := service.UpdateAccountInput{}
-	if v, ok := inputMap["name"]; ok && v != nil {
-		name := v.(string)
-		input.Name = &name
+	if name, err := getOptionalStringField(inputMap, "name"); err != nil {
+		return nil, err
+	} else if name != nil {
+		input.Name = name
 	}
-	if v, ok := inputMap["status"]; ok && v != nil {
-		status := models.AccountStatus(v.(string))
-		input.Status = &status
+	if status, err := getOptionalStringField(inputMap, "status"); err != nil {
+		return nil, err
+	} else if status != nil {
+		accountStatus := models.AccountStatus(*status)
+		input.Status = &accountStatus
 	}
 
 	account, err := h.resolver.accountSvc.Update(ctx, GetTenantID(ctx), id, input)
@@ -365,6 +385,34 @@ func (h *Handler) executeUpdateAccountMutation(ctx context.Context, vars map[str
 	}
 
 	return map[string]interface{}{"updateAccount": h.accountToMap(account, nil)}, nil
+}
+
+func getRequiredStringField(input map[string]interface{}, field string) (string, error) {
+	value, ok := input[field]
+	if !ok || value == nil {
+		return "", fmt.Errorf("%s is required", field)
+	}
+
+	text, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string", field)
+	}
+
+	return text, nil
+}
+
+func getOptionalStringField(input map[string]interface{}, field string) (*string, error) {
+	value, ok := input[field]
+	if !ok || value == nil {
+		return nil, nil
+	}
+
+	text, ok := value.(string)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a string", field)
+	}
+
+	return &text, nil
 }
 
 func (h *Handler) executeCreateJournalEntryMutation(ctx context.Context, vars map[string]interface{}) (interface{}, error) {
@@ -434,7 +482,10 @@ func (h *Handler) executeCreateTenantMutation(ctx context.Context, vars map[stri
 		return nil, fmt.Errorf("name is required")
 	}
 
-	tenant := &models.Tenant{Name: name}
+	tenant := &models.Tenant{
+		ID:   GetTenantID(ctx),
+		Name: name,
+	}
 	if err := h.resolver.tenantRepo.Create(ctx, tenant); err != nil {
 		return nil, err
 	}

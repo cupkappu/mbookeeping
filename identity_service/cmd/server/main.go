@@ -88,11 +88,7 @@ func main() {
 	}
 
 	// Initialize JWT auth (for validation)
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		logger.Fatal("JWT_SECRET environment variable is required")
-	}
-	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: jwtSecret}, nil)
+	jwtManager, err := security.NewJWTManager(security.JWTConfig{Secret: cfg.Auth.JWTSecret}, nil)
 	if err != nil {
 		logger.Fatal("Failed to initialize JWT manager", zap.Error(err))
 	}

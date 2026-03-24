@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	ErrUserNotFound     = errors.New("user not found")
+	ErrUserNotFound      = errors.New("user not found")
 	ErrUserAlreadyExists = errors.New("user already exists")
-	ErrTenantNotFound   = errors.New("tenant not found")
+	ErrTenantNotFound    = errors.New("tenant not found")
 )
 
 // UserRepository handles user database operations
@@ -29,13 +29,15 @@ func NewUserRepository(db *sql.DB) *UserRepository {
 // Create creates a new user
 func (r *UserRepository) Create(user *models.User) error {
 	query := `
-		INSERT INTO users (id, tenant_id, email, password_hash, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO users (id, tenant_id, email, name, preferred_currency, password_hash, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
 	_, err := r.db.Exec(query,
 		user.ID,
 		user.TenantID,
 		user.Email,
+		user.Name,
+		user.PreferredCurrency,
 		user.PasswordHash,
 		user.Status,
 		user.CreatedAt,
@@ -50,7 +52,7 @@ func (r *UserRepository) Create(user *models.User) error {
 // GetByID retrieves a user by ID
 func (r *UserRepository) GetByID(id string) (*models.User, error) {
 	query := `
-		SELECT id, tenant_id, email, password_hash, status, created_at, updated_at
+		SELECT id, tenant_id, email, name, preferred_currency, password_hash, status, created_at, updated_at
 		FROM users WHERE id = $1 AND status != 'DELETED'
 	`
 	var user models.User
@@ -58,6 +60,8 @@ func (r *UserRepository) GetByID(id string) (*models.User, error) {
 		&user.ID,
 		&user.TenantID,
 		&user.Email,
+		&user.Name,
+		&user.PreferredCurrency,
 		&user.PasswordHash,
 		&user.Status,
 		&user.CreatedAt,
@@ -75,7 +79,7 @@ func (r *UserRepository) GetByID(id string) (*models.User, error) {
 // GetByEmail retrieves a user by email
 func (r *UserRepository) GetByEmail(email string) (*models.User, error) {
 	query := `
-		SELECT id, tenant_id, email, password_hash, status, created_at, updated_at
+		SELECT id, tenant_id, email, name, preferred_currency, password_hash, status, created_at, updated_at
 		FROM users WHERE email = $1 AND status != 'DELETED'
 	`
 	var user models.User
@@ -83,6 +87,8 @@ func (r *UserRepository) GetByEmail(email string) (*models.User, error) {
 		&user.ID,
 		&user.TenantID,
 		&user.Email,
+		&user.Name,
+		&user.PreferredCurrency,
 		&user.PasswordHash,
 		&user.Status,
 		&user.CreatedAt,
@@ -100,11 +106,20 @@ func (r *UserRepository) GetByEmail(email string) (*models.User, error) {
 // Update updates an existing user
 func (r *UserRepository) Update(user *models.User) error {
 	query := `
-		UPDATE users SET email = $1, password_hash = $2, status = $3, updated_at = $4
-		WHERE id = $5
+		UPDATE users SET email = $1, name = $2, preferred_currency = $3, password_hash = $4, status = $5, updated_at = $6
+		WHERE id = $7
 	`
 	user.UpdatedAt = user.UpdatedAt.UTC()
-	_, err := r.db.Exec(query, user.Email, user.PasswordHash, user.Status, user.UpdatedAt, user.ID)
+	_, err := r.db.Exec(
+		query,
+		user.Email,
+		user.Name,
+		user.PreferredCurrency,
+		user.PasswordHash,
+		user.Status,
+		user.UpdatedAt,
+		user.ID,
+	)
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}

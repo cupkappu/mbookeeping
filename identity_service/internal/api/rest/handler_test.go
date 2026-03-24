@@ -139,11 +139,66 @@ func TestRegister_Success(t *testing.T) {
 	assert.NotEmpty(t, resp.Token)
 	assert.NotEmpty(t, resp.User.(map[string]interface{})["id"])
 	assert.NotEmpty(t, resp.User.(map[string]interface{})["tenant_id"])
+	assert.Equal(t, "", resp.User.(map[string]interface{})["name"])
+	assert.Equal(t, "HKD", resp.User.(map[string]interface{})["preferred_currency"])
 
 	// Verify user was created
 	_, err = userRepo.GetByEmail("newuser@example.com")
 	assert.NoError(t, err)
 	_, err = tenantRepo.GetByName("Test Tenant")
+	assert.NoError(t, err)
+}
+
+func TestRegister_DuplicateEmailRejectedBeforeTenantCreation(t *testing.T) {
+	handler, userRepo, tenantRepo, _ := newTestHandler()
+	router := chi.NewMux()
+	handler.RegisterRoutes(router)
+
+	tenant := repository.NewTenant("existing")
+	require.NoError(t, tenantRepo.Create(tenant))
+
+	passwordHash, err := service.HashPassword("SecurePass123", 4)
+	require.NoError(t, err)
+	require.NoError(t, userRepo.Create(repository.NewUser("dupe@example.com", passwordHash, tenant.ID)))
+
+	body := map[string]interface{}{
+		"email":       " dupe@example.com ",
+		"password":    "SecurePass123",
+		"tenant_name": "Should Not Exist",
+	}
+	bodyBytes, _ := json.Marshal(body)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var resp ErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "email already in use", resp.Error)
+	_, err = tenantRepo.GetByName("Should Not Exist")
+	assert.Error(t, err)
+}
+
+func TestRegister_NormalizesEmail(t *testing.T) {
+	handler, userRepo, _, _ := newTestHandler()
+	router := chi.NewMux()
+	handler.RegisterRoutes(router)
+
+	body := map[string]interface{}{
+		"email":    " NewUser@Example.com ",
+		"password": "SecurePass123",
+	}
+	bodyBytes, _ := json.Marshal(body)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusCreated, w.Code)
+	_, err := userRepo.GetByEmail("newuser@example.com")
 	assert.NoError(t, err)
 }
 
@@ -335,7 +390,76 @@ func TestMe_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, user.ID, resp["id"])
 	assert.Equal(t, user.Email, resp["email"])
+	assert.Equal(t, user.Name, resp["name"])
+	assert.Equal(t, user.PreferredCurrency, resp["preferred_currency"])
 	assert.Equal(t, string(user.Status), resp["status"])
+}
+
+func TestUpdateProfile_Success(t *testing.T) {
+	handler, userRepo, tenantRepo, _ := newTestHandler()
+	router := chi.NewMux()
+	handler.RegisterRoutes(router)
+
+	tenant := repository.NewTenant("profile-test")
+	_ = tenantRepo.Create(tenant)
+	passwordHash, _ := service.HashPassword("Password123", 4)
+	user := repository.NewUser("profile@example.com", passwordHash, tenant.ID)
+	user.Status = models.UserStatusActive
+	_ = userRepo.Create(user)
+
+	token, _ := handler.jwtService.GenerateToken(user.ID, user.TenantID, user.Email)
+	body := map[string]interface{}{
+		"email":              "profile@example.com",
+		"name":               "Alice",
+		"preferred_currency": "usd",
+	}
+	bodyBytes, _ := json.Marshal(body)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(bodyBytes))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]interface{}
+	err := json.Unmarshal(w.Body.Bytes(), &resp)
+	require.NoError(t, err)
+	assert.Equal(t, "Alice", resp["name"])
+	assert.Equal(t, "USD", resp["preferred_currency"])
+}
+
+func TestUpdateProfile_InvalidCurrency(t *testing.T) {
+	handler, userRepo, tenantRepo, _ := newTestHandler()
+	router := chi.NewMux()
+	handler.RegisterRoutes(router)
+
+	tenant := repository.NewTenant("profile-test-invalid")
+	_ = tenantRepo.Create(tenant)
+	passwordHash, _ := service.HashPassword("Password123", 4)
+	user := repository.NewUser("profile-invalid@example.com", passwordHash, tenant.ID)
+	user.Status = models.UserStatusActive
+	_ = userRepo.Create(user)
+
+	token, _ := handler.jwtService.GenerateToken(user.ID, user.TenantID, user.Email)
+	body := map[string]interface{}{
+		"email":              "profile-invalid@example.com",
+		"name":               "Alice",
+		"preferred_currency": "US",
+	}
+	bodyBytes, _ := json.Marshal(body)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(bodyBytes))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var resp ErrorResponse
+	err := json.Unmarshal(w.Body.Bytes(), &resp)
+	require.NoError(t, err)
+	assert.Equal(t, "preferred_currency must be a 3-letter uppercase code", resp.Error)
 }
 
 func TestValidateToken_Invalid(t *testing.T) {
@@ -412,4 +536,3 @@ func TestValidatePassword(t *testing.T) {
 		})
 	}
 }
-

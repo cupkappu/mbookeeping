@@ -31,13 +31,13 @@ func NewCategoryRESTClient(baseURL string, logger *zap.Logger) (*CategoryRESTCli
 
 // CategoryResponse represents a category response from the category service
 type CategoryResponse struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Type      string `json:"type"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Type      string  `json:"type"`
 	ParentID  *string `json:"parent_id,omitempty"`
-	Icon      string `json:"icon,omitempty"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	Icon      string  `json:"icon,omitempty"`
+	CreatedAt string  `json:"created_at"`
+	UpdatedAt string  `json:"updated_at"`
 }
 
 // GetCategories retrieves all categories for a tenant
@@ -49,6 +49,12 @@ func (c *CategoryRESTClient) GetCategories(ctx context.Context, tenantID uuid.UU
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
+	// Forward the original bearer token for downstream auth.
+	if token := ctx.Value("auth_token"); token != nil {
+		if raw, ok := token.(string); ok && raw != "" {
+			req.Header.Set("Authorization", "Bearer "+raw)
+		}
+	}
 	// Add headers from context if available
 	if userID := ctx.Value("user_id"); userID != nil {
 		if uid, ok := userID.(uuid.UUID); ok {
@@ -95,6 +101,12 @@ func (c *CategoryRESTClient) GetCategory(ctx context.Context, tenantID, category
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
+	// Forward the original bearer token for downstream auth.
+	if token := ctx.Value("auth_token"); token != nil {
+		if raw, ok := token.(string); ok && raw != "" {
+			req.Header.Set("Authorization", "Bearer "+raw)
+		}
+	}
 	// Add headers from context if available
 	if userID := ctx.Value("user_id"); userID != nil {
 		if uid, ok := userID.(uuid.UUID); ok {

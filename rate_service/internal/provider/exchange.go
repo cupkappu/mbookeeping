@@ -18,7 +18,7 @@ type ExchangeProvider struct {
 	baseURL   string
 	pairs     [][2]string
 	client    *http.Client
-	rateCache map[string]float64
+	rateCache map[string]timedRateCacheEntry
 	mu        sync.RWMutex
 }
 
@@ -30,7 +30,7 @@ func NewExchangeProvider(name, baseURL string, ttl time.Duration, pairs [][2]str
 		baseURL:   baseURL,
 		pairs:     pairs,
 		client:    &http.Client{Timeout: 10 * time.Second},
-		rateCache: make(map[string]float64),
+		rateCache: make(map[string]timedRateCacheEntry),
 	}
 }
 
@@ -61,9 +61,9 @@ func NewExchangeProviderFromConfig(name string, config map[string]interface{}) (
 	return NewExchangeProvider(name, baseURL, ttl, pairs), nil
 }
 
-func (p *ExchangeProvider) Name() string        { return p.name }
-func (p *ExchangeProvider) Type() string        { return "exchange" }
-func (p *ExchangeProvider) TTL() time.Duration  { return p.ttl }
+func (p *ExchangeProvider) Name() string       { return p.name }
+func (p *ExchangeProvider) Type() string       { return "exchange" }
+func (p *ExchangeProvider) TTL() time.Duration { return p.ttl }
 
 func (p *ExchangeProvider) SupportedPairs() [][2]string {
 	return p.pairs
@@ -71,25 +71,39 @@ func (p *ExchangeProvider) SupportedPairs() [][2]string {
 
 // GetRate fetches the rate from the exchange API.
 func (p *ExchangeProvider) GetRate(ctx context.Context, base, quote string) (*Rate, error) {
+	base = strings.ToUpper(base)
+	quote = strings.ToUpper(quote)
+	cacheKey := base + "_" + quote
+
 	// For mock purposes, return simulated rates
 	p.mu.RLock()
-	if cached, ok := p.rateCache[base+"_"+quote]; ok {
+	if cached, ok := p.rateCache[cacheKey]; ok {
+		if time.Now().Before(cached.ExpiresAt) {
+			p.mu.RUnlock()
+			return &Rate{
+				Base:      base,
+				Quote:     quote,
+				Value:     cached.Value,
+				Source:    p.name,
+				UpdatedAt: time.Now(),
+			}, nil
+		}
 		p.mu.RUnlock()
-		return &Rate{
-			Base:      base,
-			Quote:     quote,
-			Value:     cached,
-			Source:    p.name,
-			UpdatedAt: time.Now(),
-		}, nil
+		p.mu.Lock()
+		delete(p.rateCache, cacheKey)
+		p.mu.Unlock()
+	} else {
+		p.mu.RUnlock()
 	}
-	p.mu.RUnlock()
 
 	// Simulate API call with mock data
 	value := p.simulateRate(base, quote)
-	
+
 	p.mu.Lock()
-	p.rateCache[base+"_"+quote] = value
+	p.rateCache[cacheKey] = timedRateCacheEntry{
+		Value:     value,
+		ExpiresAt: time.Now().Add(p.ttl),
+	}
 	p.mu.Unlock()
 
 	return &Rate{
@@ -149,7 +163,10 @@ func (p *ExchangeProvider) FetchFromAPI(ctx context.Context) error {
 	defer p.mu.Unlock()
 	for k, v := range data {
 		if rate, ok := v.(float64); ok {
-			p.rateCache[k] = rate
+			p.rateCache[strings.ToUpper(k)] = timedRateCacheEntry{
+				Value:     rate,
+				ExpiresAt: time.Now().Add(p.ttl),
+			}
 		}
 	}
 
