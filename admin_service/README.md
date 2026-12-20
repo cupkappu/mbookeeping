@@ -143,4 +143,5 @@ make test-e2e
 
 ## 许可证
 
-MIT
+本项目自有代码采用 [MITNC-1.0](../LICENSE) 许可 — © 2026 cupkappu。
+第三方组件见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
